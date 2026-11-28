@@ -74,6 +74,20 @@ class ArbolCasoTest {
     }
 
     @Test
+    @DisplayName("varias opciones incompletas se cuentan una sola vez")
+    void opcionesIncompletasSeCuentanUnaVez() {
+        Caso caso = casoTerminado();
+        caso.escenarios.get(0).preguntas.get(0).opciones.get(0).descripcion = "";
+        caso.escenarios.get(0).preguntas.get(0).opciones.get(1).descripcion = "  ";
+        List<String> errores = new ArrayList<>();
+
+        new ArbolCaso.NodoCaso(caso, Set.of()).validar(errores);
+
+        assertTrue(errores.contains("2 opciones necesitan texto, la explicación y el fundamento."));
+        assertEquals(1, errores.stream().filter(e -> e.contains("opción") || e.contains("opciones")).count());
+    }
+
+    @Test
     @DisplayName("el tiempo en cero o vacío impide dar el caso por cumplido")
     void tiempoCeroOVacioNoCumple() {
         for (Integer tiempo : new Integer[] { 0, null }) {
