@@ -3425,14 +3425,12 @@ export class SeguimientoComponent {
             </div>
 
             <div class="informe-nota" [attr.data-nivel]="nivel(actual.nota)">
-              <div class="informe-nota-cifra">
+              <div class="informe-nota-fila">
                 <strong>{{ decimal(actual.nota) }}<em>/ 5,0</em></strong>
                 <span class="informe-nivel">Nivel {{ nivel(actual.nota).toLowerCase() }}</span>
               </div>
-              <div class="informe-nota-barra">
-                <span class="informe-barra" role="presentation"><i [style.width.%]="(actual.nota ?? 0) / 5 * 100"></i></span>
-                <small>Calificación con la rúbrica</small>
-              </div>
+              <span class="informe-barra" role="presentation"><i [style.width.%]="(actual.nota ?? 0) / 5 * 100"></i></span>
+              <small>Calificación con la rúbrica</small>
             </div>
 
             @if (actual.aciertos !== null) {
@@ -3506,15 +3504,17 @@ export class SeguimientoComponent {
               </article>
             }
 
-            <article class="tarjeta stack informe-valoracion">
-              <h2>Valoración del docente</h2>
+            <article class="tarjeta informe-valoracion">
+              <div class="informe-valoracion-cabeza">
+                <h2>Valoración del docente</h2>
+                @if (actual.repeticionAutorizada) { <span class="informe-aviso">Ya hay un intento adicional autorizado.</span> }
+              </div>
               <label class="field"><span>Comentario para el estudiante</span>
                 <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
               </label>
               @if (error()) { <p class="error">{{ error() }}</p> }
               @if (ok()) { <p class="ok">{{ ok() }}</p> }
-              @if (actual.repeticionAutorizada) { <p class="ok">Ya hay un intento adicional autorizado.</p> }
-              <div class="caso-acciones">
+              <div class="caso-acciones informe-valoracion-acciones">
                 <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
                 @if (!actual.repeticionAutorizada) {
                   <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
