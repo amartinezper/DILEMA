@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MarcoDocenteComponent } from '../shared/marco-docente.component';
 import { IconoComponent, NombreIcono } from '../shared/icono.component';
 import { EditorTextoComponent } from '../shared/editor-texto.component';
-import { Bloque, Caso, CasoResumen, Fila, Grupo, IntentoConsultado, OpcionJuego, Participacion, ParticipacionConsultada, Persona, PreguntaJuego, Sesion, SesionRealizada, mensajeError } from '../core/api.service';
+import { Bloque, Caso, CasoResumen, Fila, Grupo, IntentoConsultado, OpcionJuego, Participacion, ParticipacionConsultada, Persona, Pregunta, PreguntaJuego, Sesion, SesionRealizada, mensajeError } from '../core/api.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { AuthService } from '../core/auth.service';
@@ -880,6 +880,7 @@ export class CreceDirective implements AfterViewInit {
       background: #eef2f9; color: #1a2744; font-size: 13px; font-weight: 800;
     }
     .ed-opcion-linea .check { margin-top: 26px; white-space: nowrap; }
+    .ed-panel .caso-subgrupo > .ed-quitar { justify-self: end; }
     .ed-reparto-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
     .ed-reparto {
       display: inline-flex; gap: 4px; padding: 4px; width: max-content; max-width: 100%;
@@ -1155,6 +1156,11 @@ export class CreceDirective implements AfterViewInit {
                                     <textarea class="ed-crece" edCrece rows="1" [(ngModel)]="opcion.fundamento" [disabled]="bloqueado()"></textarea>
                                   </label>
                                 </div>
+                                @if (!bloqueado()) {
+                                  <button class="ed-quitar" type="button" (click)="quitarOpcion(pregunta, o)">
+                                    <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar opción
+                                  </button>
+                                }
                               </div>
                             }
                           </div>
@@ -1753,6 +1759,9 @@ export class EditorCasoComponent {
       else if (i > indice) contextos.add(i - 1);
     }
     this.contextosAbiertos.set(contextos);
+  }
+  quitarOpcion(pregunta: Pregunta, indice: number) {
+    pregunta.opciones.splice(indice, 1);
   }
   quitarPregunta(bloque: Bloque, indice: number) {
     const b = this.caso.bloques.indexOf(bloque);
