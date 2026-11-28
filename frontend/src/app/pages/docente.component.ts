@@ -3402,91 +3402,117 @@ export class SeguimientoComponent {
       <a class="adm-volver" routerLink="/docente/seguimiento"><span aria-hidden="true">‹</span> Volver a reportes</a>
       @if (dato(); as actual) {
         <section class="informe-caso">
-          <article class="tarjeta informe-ficha">
+          <aside class="tarjeta informe-lado">
             <div class="informe-ident">
               <span class="informe-avatar" aria-hidden="true">{{ iniciales(actual.estudiante) }}</span>
               <div class="informe-ident-texto">
-                <div class="informe-etiquetas">
-                  <span class="informe-estado" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
-                  @if (consulta(); as extra) { <span class="informe-intento">Intento {{ extra.numeroIntento }}</span> }
-                </div>
                 <h2 class="informe-titulo">{{ actual.estudiante }}</h2>
                 <p class="informe-caso-nombre">{{ actual.caso }}</p>
               </div>
             </div>
-            <div class="informe-resumen">
-              <div class="informe-anillo" [style.background]="anillo(actual.nota)"
-                   role="img" [attr.aria-label]="'Calificación ' + (actual.nota ?? 'sin nota') + ' de 5,0'">
-                <div><strong>{{ actual.nota ?? '—' }}</strong><small>de 5,0</small></div>
-              </div>
-              <dl class="informe-datos">
-                <div><dt>Nivel</dt><dd><span class="informe-nivel" [attr.data-nivel]="nivel(actual.nota)">{{ nivel(actual.nota) }}</span></dd></div>
-                @if (actual.aciertos !== null) {
-                  <div><dt>Adecuadas</dt><dd>{{ actual.aciertos }} <span>de {{ actual.total }}</span></dd></div>
-                  <div><dt>No adecuadas</dt><dd>{{ actual.errores }}</dd></div>
-                  @if (actual.sinResponder) { <div><dt>Sin responder</dt><dd>{{ actual.sinResponder }}</dd></div> }
-                }
-              </dl>
+            <div class="informe-etiquetas">
+              <span class="informe-chip" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
+              @if (consulta(); as extra) { <span class="informe-chip">Intento {{ extra.numeroIntento }}</span> }
             </div>
-          </article>
 
-          <div class="informe-seccion">
-            <h2>Respuestas del intento</h2>
-            <span>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}</span>
-          </div>
-          @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
-            <article class="tarjeta informe-pregunta" [attr.data-resultado]="resultado(pregunta)">
-              <header class="informe-pregunta-cabeza">
-                <span class="informe-num">{{ i + 1 }}</span>
-                <div class="informe-pregunta-texto">
-                  <p class="informe-ruta">
-                    <span>{{ pregunta.bloque }}</span><span>{{ pregunta.criterio }}</span>
-                    @if (pregunta.puntaje != null) { <span>{{ pregunta.puntaje }} pts</span> }
-                  </p>
-                  <div class="informe-enunciado" [innerHTML]="pregunta.enunciado"></div>
-                </div>
-                <span class="informe-resultado">
-                  <i aria-hidden="true">{{ resultado(pregunta) === 'bien' ? '✓' : resultado(pregunta) === 'mal' ? '✕' : '–' }}</i>
-                  {{ etiquetaResultado(pregunta) }}
-                </span>
-              </header>
-              <div class="informe-opciones" [class.una]="resultado(pregunta) === 'bien'">
-                @if (pregunta.seleccionId == null) {
-                  <div class="informe-opcion vacia">
-                    <span class="informe-opcion-tipo">Elección del estudiante</span>
-                    <p class="informe-opcion-texto">No respondió esta pregunta.</p>
-                  </div>
-                }
-                @for (opcion of opcionesVisibles(pregunta); track opcion.id) {
-                  <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="!opcion.correcta">
-                    <span class="informe-opcion-tipo">{{ etiquetaOpcion(pregunta, opcion) }}</span>
-                    <p class="informe-opcion-texto">{{ opcion.texto }}</p>
-                    @if (opcion.explicacion || opcion.fundamento) {
-                      <dl class="informe-opcion-notas">
-                        @if (opcion.explicacion) { <div><dt>Efecto</dt><dd>{{ opcion.explicacion }}</dd></div> }
-                        @if (opcion.fundamento) { <div><dt>Fundamento</dt><dd>{{ opcion.fundamento }}</dd></div> }
-                      </dl>
+            <div class="informe-nota" [attr.data-nivel]="nivel(actual.nota)">
+              <div class="informe-nota-cifra">
+                <strong>{{ decimal(actual.nota) }}<em>/ 5,0</em></strong>
+                <span class="informe-nivel">Nivel {{ nivel(actual.nota).toLowerCase() }}</span>
+              </div>
+              <div class="informe-nota-barra">
+                <span class="informe-barra" role="presentation"><i [style.width.%]="(actual.nota ?? 0) / 5 * 100"></i></span>
+                <small>Calificación con la rúbrica</small>
+              </div>
+            </div>
+
+            @if (actual.aciertos !== null) {
+              <div class="informe-cifras">
+                <div class="bien"><strong>{{ actual.aciertos }}</strong><small>Adecuadas</small></div>
+                <div class="mal"><strong>{{ actual.errores }}</strong><small>No adecuadas</small></div>
+                <div><strong>{{ actual.total }}</strong><small>Preguntas</small></div>
+              </div>
+            }
+
+            <nav class="informe-indice" aria-label="Preguntas del intento">
+              <h3>Preguntas</h3>
+              @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
+                <button type="button" class="informe-indice-item" [class.activa]="enfocada() === pregunta.id"
+                        [attr.data-resultado]="resultado(pregunta)" (click)="irA(pregunta.id)">
+                  <i aria-hidden="true">{{ icono(pregunta) }}</i>
+                  <span>{{ i + 1 }}. {{ textoPlano(pregunta.enunciado) }}</span>
+                  <small>{{ pregunta.puntaje != null ? decimal(pregunta.puntaje) : '' }}</small>
+                </button>
+              }
+            </nav>
+          </aside>
+
+          <div class="informe-principal">
+            <div class="informe-seccion">
+              <h2>Respuestas del intento</h2>
+              <span>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}@if (actual.aciertos !== null) { · {{ actual.aciertos }} {{ actual.aciertos === 1 ? 'adecuada' : 'adecuadas' }} }</span>
+            </div>
+
+            @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
+              <article class="tarjeta informe-pregunta" [id]="'pregunta-' + pregunta.id"
+                       [attr.data-resultado]="resultado(pregunta)" [class.abierta]="abierta(pregunta.id)">
+                <button type="button" class="informe-pregunta-cabeza" (click)="alternar(pregunta.id)"
+                        [attr.aria-expanded]="abierta(pregunta.id)">
+                  <span class="informe-num">{{ i + 1 }}</span>
+                  <span class="informe-pregunta-texto">
+                    @if (abierta(pregunta.id)) {
+                      <span class="informe-ruta">
+                        <span>{{ pregunta.bloque }}</span><span>{{ pregunta.criterio }}</span>
+                        @if (pregunta.puntaje != null) { <span>{{ decimal(pregunta.puntaje) }} pts</span> }
+                      </span>
+                    }
+                    <span class="informe-enunciado">{{ textoPlano(pregunta.enunciado) }}</span>
+                  </span>
+                  <span class="informe-resultado">{{ icono(pregunta) }} {{ etiquetaResultado(pregunta) }}</span>
+                  <span class="informe-flecha" aria-hidden="true"></span>
+                </button>
+
+                @if (abierta(pregunta.id)) {
+                  <div class="informe-opciones" [class.una]="resultado(pregunta) === 'bien'">
+                    @if (pregunta.seleccionId == null) {
+                      <div class="informe-opcion vacia">
+                        <span class="informe-opcion-tipo">– Sin respuesta</span>
+                        <p class="informe-opcion-texto">El estudiante no respondió esta pregunta.</p>
+                      </div>
+                    }
+                    @for (opcion of opcionesVisibles(pregunta); track opcion.id) {
+                      <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="!opcion.correcta">
+                        <span class="informe-opcion-tipo">{{ etiquetaOpcion(pregunta, opcion) }}</span>
+                        <p class="informe-opcion-texto">{{ opcion.texto }}</p>
+                        @if (opcion.explicacion || opcion.fundamento) {
+                          <dl class="informe-opcion-notas">
+                            @if (opcion.explicacion) { <div><dt>Efecto</dt><dd>{{ opcion.explicacion }}</dd></div> }
+                            @if (opcion.fundamento) { <div><dt>Fundamento</dt><dd>{{ opcion.fundamento }}</dd></div> }
+                          </dl>
+                        }
+                      </div>
                     }
                   </div>
                 }
+              </article>
+            }
+
+            <article class="tarjeta stack informe-valoracion">
+              <h2>Valoración del docente</h2>
+              <label class="field"><span>Comentario para el estudiante</span>
+                <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
+              </label>
+              @if (error()) { <p class="error">{{ error() }}</p> }
+              @if (ok()) { <p class="ok">{{ ok() }}</p> }
+              @if (actual.repeticionAutorizada) { <p class="ok">Ya hay un intento adicional autorizado.</p> }
+              <div class="caso-acciones">
+                <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
+                @if (!actual.repeticionAutorizada) {
+                  <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
+                }
               </div>
             </article>
-          }
-          <article class="tarjeta stack informe-valoracion">
-            <h2>Valoración del docente</h2>
-            <label class="field"><span>Comentario para el estudiante</span>
-              <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
-            </label>
-            @if (error()) { <p class="error">{{ error() }}</p> }
-            @if (ok()) { <p class="ok">{{ ok() }}</p> }
-            @if (actual.repeticionAutorizada) { <p class="ok">Ya hay un intento adicional autorizado.</p> }
-            <div class="caso-acciones">
-              <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
-              @if (!actual.repeticionAutorizada) {
-                <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
-              }
-            </div>
-          </article>
+          </div>
         </section>
       }
     </app-marco-docente>
@@ -3517,10 +3543,37 @@ export class DetalleParticipacionComponent {
   }
   etiquetaOpcion(pregunta: PreguntaJuego, opcion: OpcionJuego) {
     const elegida = pregunta.seleccionId === opcion.id;
-    if (elegida && opcion.correcta) return 'Elección del estudiante · adecuada';
-    if (elegida) return 'Elección del estudiante';
-    if (opcion.correcta) return 'Respuesta adecuada';
+    if (elegida && opcion.correcta) return '✓ Eligió la respuesta adecuada';
+    if (elegida) return '✗ Eligió';
+    if (opcion.correcta) return '✓ Lo adecuado era';
     return 'Opción';
+  }
+  /** Preguntas desplegadas: al cargar se abren las dos primeras. */
+  private abiertas = signal<ReadonlySet<number>>(new Set());
+  enfocada = signal<number | null>(null);
+  abierta(id: number) { return this.abiertas().has(id); }
+  alternar(id: number) {
+    const siguiente = new Set(this.abiertas());
+    if (siguiente.has(id)) siguiente.delete(id); else siguiente.add(id);
+    this.abiertas.set(siguiente);
+  }
+  /** Desde la lista lateral: abre la pregunta y la lleva a la vista. */
+  irA(id: number) {
+    if (!this.abierta(id)) this.alternar(id);
+    this.enfocada.set(id);
+    setTimeout(() => document.getElementById(`pregunta-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+  icono(pregunta: PreguntaJuego) {
+    const r = this.resultado(pregunta);
+    return r === 'bien' ? '✓' : r === 'mal' ? '✗' : '–';
+  }
+  decimal(valor: number | null) {
+    return valor == null ? '—' : valor.toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  }
+  textoPlano(html: string) {
+    const div = document.createElement('div');
+    div.innerHTML = html ?? '';
+    return (div.textContent ?? '').replace(/\s+/g, ' ').trim();
   }
   /** Primero lo que eligió el estudiante y después la respuesta adecuada, si es otra. */
   opcionesVisibles(pregunta: PreguntaJuego) {
@@ -3535,11 +3588,6 @@ export class DetalleParticipacionComponent {
   etiquetaResultado(pregunta: PreguntaJuego) {
     const r = this.resultado(pregunta);
     return r === 'bien' ? 'Adecuada' : r === 'mal' ? 'No adecuada' : 'Sin responder';
-  }
-  /** Anillo de la nota: arco azul proporcional a la calificación sobre 5. */
-  anillo(nota: number | null) {
-    const grados = Math.max(0, Math.min(5, nota ?? 0)) / 5 * 360;
-    return `conic-gradient(var(--azul) ${grados}deg, #e8eefc ${grados}deg)`;
   }
   iniciales(nombre: string) {
     return (nombre ?? '').trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join('') || '?';
@@ -3559,7 +3607,11 @@ export class DetalleParticipacionComponent {
   private cargar() {
     const id = this.route.snapshot.paramMap.get('id');
     this.http.get<Participacion>(`/api/participaciones/${id}`).subscribe({
-      next: (dato) => { this.dato.set(dato); this.texto = dato.retroalimentacion ?? ''; },
+      next: (dato) => {
+        this.dato.set(dato);
+        this.texto = dato.retroalimentacion ?? '';
+        if (!this.abiertas().size) this.abiertas.set(new Set(dato.preguntas.slice(0, 2).map((p) => p.id)));
+      },
       error: (falla) => this.error.set(mensajeError(falla))
     });
     this.http.get<ParticipacionConsultada>(`/api/docente/seguimiento/participaciones/${id}`).subscribe({
