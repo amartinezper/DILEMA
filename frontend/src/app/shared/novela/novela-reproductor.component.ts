@@ -65,7 +65,7 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
       aria-label="Novela del caso. Usa Enter o Espacio para avanzar.">
 
       <!-- Libreta del caso: todo lo de alrededor de la escena (la escena 3D y su cuadro de diálogo no cambian). -->
-      <div class="libreta" [class.velada]="!!preguntaActual() || !!finEscena()">
+      <div class="libreta" [class.velada]="!!preguntaActual() || !!finEscena()" [class.con-resultados]="paso()?.tipo === 'fin' && !!resultados()">
         <span class="anillos" aria-hidden="true">@for (a of anillos; track a) { <i></i> }</span>
 
         <nav class="pestanas" aria-label="Opciones del caso">
@@ -163,14 +163,7 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
                 <div class="letrero" [class.animado]="!movimientoReducido"><span>{{ tituloPaso() }}</span></div>
               }
               @case ('fin') {
-                @if (resultados(); as r) {
-                  <div class="resultados" (click)="$event.stopPropagation()">
-                    <app-resultados-novela [resultados]="r"
-                      [textoCerrar]="mostrarCerrar() ? (modoEstudiante() ? 'Volver al panel' : 'Cerrar') : null"
-                      [textoReiniciar]="modoEstudiante() ? null : 'Volver a empezar'"
-                      (reiniciar)="volverAEmpezar()" (cerrar)="cerrar.emit()" />
-                  </div>
-                } @else {
+                @if (!resultados()) {
                   <div class="portada">
                     <h2>{{ textoFin() }}</h2>
                     @if (textoVolver()) {
@@ -212,6 +205,16 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
           </div>
           <figcaption class="pie-foto">{{ pieFoto() }}</figcaption>
         </figure>
+
+        <!-- Resultados: escritos sobre la hoja de la libreta (sin la foto ni "Mi recorrido"); la hoja hace scroll por dentro. -->
+        @if (paso()?.tipo === 'fin' && resultados(); as r) {
+          <div class="hoja-resultados" (click)="$event.stopPropagation()">
+            <app-resultados-novela [resultados]="r"
+              [textoCerrar]="mostrarCerrar() ? (modoEstudiante() ? 'Volver al panel' : 'Cerrar') : null"
+              [textoReiniciar]="null"
+              (reiniciar)="volverAEmpezar()" (cerrar)="cerrar.emit()" />
+          </div>
+        }
 
         @if (avisoAnotado() && paso()?.tipo !== 'fin') {
           <div class="nota-adhesiva" role="status">
@@ -489,6 +492,11 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
       font-size: clamp(1rem, 3vw, 1.6rem); font-weight: 600; }
     .letrero.animado span { animation: letrero 1.8s ease both; }
     @keyframes letrero { 0% { opacity: 0; transform: translateY(6px); } 20%, 80% { opacity: 1; transform: none; } 100% { opacity: .85; } }
+    /* Resultados sobre la hoja: sin foto, "Mi recorrido" ni fichas; la hoja conserva anillos, margen y pestañas. */
+    .reproductor:not(.pantalla-completa) .libreta.con-resultados { grid-template-columns: minmax(0, 1fr); grid-template-areas: "resultados"; }
+    .libreta.con-resultados :is(.cabeza, .recorrido, .foto, .pie-libreta) { display: none; }
+    .hoja-resultados { grid-area: resultados; max-height: calc(100dvh - 150px); overflow-y: auto; overscroll-behavior: contain;
+      margin-right: -30px; padding: 6px 30px 6px 0; scrollbar-width: thin; scrollbar-color: #b9c6e4 transparent; }
     .resultados { position: absolute; inset: 0; z-index: 2; overflow: auto; cursor: default; border-radius: 14px;
       background: rgba(13,19,30,.94); backdrop-filter: blur(3px); overscroll-behavior: contain; }
     .historial {
@@ -592,6 +600,13 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
       --seg-abajo: env(safe-area-inset-left, 0px); --seg-izquierda: env(safe-area-inset-top, 0px);
     }
     .reproductor.pantalla-completa .libreta { display: contents; }
+    /* Pantalla completa con resultados: la hoja ocupa la pantalla y conserva sus pestañas (Pantalla y Salir). */
+    .reproductor.pantalla-completa:has(.con-resultados) { background: var(--papel); }
+    .reproductor.pantalla-completa .hoja-resultados { position: absolute; inset: 40px 0 0 0; z-index: 8; max-height: none; margin: 0;
+      padding: 10px 22px 22px 22px; box-sizing: border-box; border-top: 1px solid #e3e9f6;
+      background: repeating-linear-gradient(180deg, transparent 0 31px, var(--renglon) 31px 32px), var(--papel); }
+    .reproductor.pantalla-completa .libreta.con-resultados .pestanas { display: flex; position: absolute; top: 0; right: 18px; z-index: 9; }
+    .reproductor.pantalla-completa .libreta.con-resultados .pestana { border-radius: 0 0 10px 10px; padding: 8px 14px 6px; }
     .reproductor.pantalla-completa :is(.anillos, .pestanas, .cabeza, .recorrido, .cinta-izq, .cinta-der, .pie-foto, .redondos, .nota-adhesiva) { display: none; }
     .reproductor.pantalla-completa .foto { margin: 0; padding: 0; transform: none; box-shadow: none; background: none; width: auto; }
     .reproductor.pantalla-completa .lienzo { width: var(--escena-ancho); min-width: 0; max-width: none !important; margin: 0; }

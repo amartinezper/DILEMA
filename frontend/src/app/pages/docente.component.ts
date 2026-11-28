@@ -3402,42 +3402,73 @@ export class SeguimientoComponent {
       <a class="adm-volver" routerLink="/docente/seguimiento"><span aria-hidden="true">‹</span> Volver a reportes</a>
       @if (dato(); as actual) {
         <section class="informe-caso">
-          <article class="tarjeta stack informe-ficha">
+          <article class="tarjeta informe-ficha">
             <div class="informe-ficha-cabeza">
-              <div>
-                <span class="aviso-canal" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
-                @if (consulta(); as extra) { <small class="informe-intento">Intento {{ extra.numeroIntento }}</small> }
-                <h2 class="informe-titulo">{{ actual.caso }}</h2>
-                <p class="sub">{{ actual.estudiante }}</p>
+              <span class="informe-avatar" aria-hidden="true">{{ iniciales(actual.estudiante) }}</span>
+              <div class="informe-ident">
+                <div class="convoca-meta">
+                  <span class="aviso-canal" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
+                  @if (consulta(); as extra) { <small>Intento {{ extra.numeroIntento }}</small> }
+                </div>
+                <h2 class="informe-titulo">{{ actual.estudiante }}</h2>
+                <p class="sub">{{ actual.caso }}</p>
+              </div>
+              <div class="informe-nota" [attr.data-nivel]="nivel(actual.nota)">
+                <small>Calificación</small>
+                <strong>{{ actual.nota ?? '—' }}<em>/ 5,0</em></strong>
+                <span>Nivel {{ nivel(actual.nota) }}</span>
               </div>
             </div>
-            <div class="resumen-cifras informe-cifras">
-              <article><small>Calificación</small><strong>{{ actual.nota ?? '—' }} <em>/ 5,0</em></strong></article>
-              <article><small>Nivel</small><strong>{{ nivel(actual.nota) }}</strong></article>
-              @if (actual.aciertos !== null) {
-                <article><small>Aciertos</small><strong>{{ actual.aciertos }} <em>/ {{ actual.total }}</em></strong></article>
-                <article><small>Fallos</small><strong>{{ actual.errores }}</strong></article>
-              }
-            </div>
+            @if (actual.nota != null) {
+              <div class="informe-barra" [attr.data-nivel]="nivel(actual.nota)" role="presentation">
+                <span [style.width.%]="actual.nota / 5 * 100"></span>
+              </div>
+            }
+            @if (actual.aciertos !== null) {
+              <div class="informe-cifras">
+                <article class="bien"><strong>{{ actual.aciertos }}</strong><small>Adecuadas</small></article>
+                <article class="mal"><strong>{{ actual.errores }}</strong><small>No adecuadas</small></article>
+                @if (actual.sinResponder) { <article><strong>{{ actual.sinResponder }}</strong><small>Sin responder</small></article> }
+                <article><strong>{{ actual.total }}</strong><small>Preguntas</small></article>
+              </div>
+            }
           </article>
-          <h2>Respuestas del intento</h2>
-          @for (pregunta of actual.preguntas; track pregunta.id) {
-            <article class="tarjeta stack informe-pregunta">
-              <div class="convoca-meta">
-                <span class="aviso-canal">{{ pregunta.bloque }}</span>
-                <small>{{ pregunta.criterio }}@if (pregunta.puntaje != null) { · {{ pregunta.puntaje }} pts }</small>
-              </div>
-              <h3>{{ pregunta.enunciado }}</h3>
-              <div class="informe-opciones">
-                @for (opcion of pregunta.opciones; track opcion.id) {
-                  @if (pregunta.seleccionId === opcion.id || opcion.correcta) {
-                    <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="pregunta.seleccionId === opcion.id && opcion.correcta === false">
-                      <strong>{{ etiquetaOpcion(pregunta, opcion) }}</strong>
-                      <p>{{ opcion.texto }}</p>
-                      @if (opcion.explicacion) { <p class="sub">{{ opcion.explicacion }}</p> }
-                      @if (opcion.fundamento) { <p class="sub">{{ opcion.fundamento }}</p> }
-                    </div>
-                  }
+
+          <div class="informe-seccion">
+            <h2>Respuestas del intento</h2>
+            <small>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}</small>
+          </div>
+          @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
+            <article class="tarjeta informe-pregunta" [attr.data-resultado]="resultado(pregunta)">
+              <header class="informe-pregunta-cabeza">
+                <span class="informe-num">{{ i + 1 }}</span>
+                <div class="informe-pregunta-texto">
+                  <small class="informe-ruta">
+                    {{ pregunta.bloque }}<span aria-hidden="true">·</span>{{ pregunta.criterio }}
+                    @if (pregunta.puntaje != null) { <span aria-hidden="true">·</span>{{ pregunta.puntaje }} pts }
+                  </small>
+                  <div class="informe-enunciado" [innerHTML]="pregunta.enunciado"></div>
+                </div>
+                <span class="informe-resultado">{{ etiquetaResultado(pregunta) }}</span>
+              </header>
+              <div class="informe-opciones" [class.una]="resultado(pregunta) === 'bien'">
+                @if (pregunta.seleccionId == null) {
+                  <div class="informe-opcion vacia">
+                    <strong>Elección del estudiante</strong>
+                    <p>No respondió esta pregunta.</p>
+                  </div>
+                }
+                @for (opcion of opcionesVisibles(pregunta); track opcion.id) {
+                  <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="!opcion.correcta">
+                    <strong>{{ etiquetaOpcion(pregunta, opcion) }}</strong>
+                    <p class="informe-opcion-texto">{{ opcion.texto }}</p>
+                    @if (opcion.explicacion || opcion.fundamento) {
+                      <dl class="informe-opcion-notas">
+                        @if (opcion.explicacion) { <div><dt>Efecto</dt><dd>{{ opcion.explicacion }}</dd></div> }
+                        @if (opcion.fundamento) { <div><dt>Fundamento</dt><dd>{{ opcion.fundamento }}</dd></div> }
+                      </dl>
+                    }
+                  </div>
                 }
               </div>
             </article>
@@ -3486,9 +3517,28 @@ export class DetalleParticipacionComponent {
     return 'Bajo';
   }
   etiquetaOpcion(pregunta: PreguntaJuego, opcion: OpcionJuego) {
+    const elegida = pregunta.seleccionId === opcion.id;
+    if (elegida && opcion.correcta) return 'Elección del estudiante · adecuada';
+    if (elegida) return 'Elección del estudiante';
     if (opcion.correcta) return 'Respuesta adecuada';
-    if (pregunta.seleccionId === opcion.id) return 'Elección del estudiante';
     return 'Opción';
+  }
+  /** Primero lo que eligió el estudiante y después la respuesta adecuada, si es otra. */
+  opcionesVisibles(pregunta: PreguntaJuego) {
+    const elegida = pregunta.opciones.filter((o) => o.id === pregunta.seleccionId);
+    const adecuadas = pregunta.opciones.filter((o) => o.correcta && o.id !== pregunta.seleccionId);
+    return [...elegida, ...adecuadas];
+  }
+  resultado(pregunta: PreguntaJuego): 'bien' | 'mal' | 'vacia' {
+    if (pregunta.seleccionId == null) return 'vacia';
+    return pregunta.opciones.find((o) => o.id === pregunta.seleccionId)?.correcta ? 'bien' : 'mal';
+  }
+  etiquetaResultado(pregunta: PreguntaJuego) {
+    const r = this.resultado(pregunta);
+    return r === 'bien' ? 'Adecuada' : r === 'mal' ? 'No adecuada' : 'Sin responder';
+  }
+  iniciales(nombre: string) {
+    return (nombre ?? '').trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join('') || '?';
   }
   valorar(id: number) {
     this.http.post(`/api/docente/participaciones/${id}/retroalimentacion`, { texto: this.texto }).subscribe({

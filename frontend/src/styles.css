@@ -399,36 +399,111 @@ mat-toolbar.topbar { height: 56px; }
 }
 .novela-juego { width: min(1280px, 100%); }
 .novela-juego app-novela-reproductor { display: block; min-height: 420px; }
-.informe-ficha { gap: 18px; }
+/* ---- Detalle de un intento (vista docente) ---- */
+.informe-ficha { display: grid; gap: 18px; padding: 22px 24px; }
 .informe-ficha-cabeza {
-  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px;
 }
-.informe-ficha-cabeza h1 { margin: 6px 0 4px; }
-.informe-cifras {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  width: 100%;
+.informe-avatar {
+  width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--azul), var(--violeta)); color: #fff;
+  font-weight: 700; font-size: 19px; letter-spacing: .02em;
+  box-shadow: 0 8px 18px rgba(59, 108, 255, .28);
 }
-.informe-cifras em { font-style: normal; font-size: 12px; color: #8b93a7; font-weight: 650; }
-.informe-pregunta h3 { margin: 0; font-size: 17px; font-weight: 650; line-height: 1.35; }
+.informe-ident { display: grid; gap: 4px; min-width: 0; }
+.informe-ident .sub { margin: 0; font-size: 14px; color: #5b6b8c; }
+.informe-titulo { margin: 2px 0 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.informe-nota {
+  display: grid; justify-items: end; gap: 2px; text-align: right;
+  padding-left: 20px; border-left: 1px solid var(--casilla-line);
+}
+.informe-nota small {
+  font-size: 11px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: #8b93a7;
+}
+.informe-nota strong { font-size: 34px; font-weight: 700; line-height: 1; color: var(--ink); letter-spacing: -0.03em; }
+.informe-nota em { font-style: normal; font-size: 14px; font-weight: 600; color: #8b93a7; margin-left: 4px; letter-spacing: 0; }
+.informe-nota span {
+  margin-top: 4px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
+  background: #eef1f8; color: #5b6b8c;
+}
+.informe-barra { height: 8px; border-radius: 999px; background: #eef1f8; overflow: hidden; }
+.informe-barra span { display: block; height: 100%; border-radius: inherit; background: var(--azul); }
+.informe-nota[data-nivel="Bajo"] span { background: #fdecec; color: #9b1c1c; }
+.informe-nota[data-nivel="Básico"] span { background: #fff4e0; color: #8a5a00; }
+.informe-nota[data-nivel="Alto"] span { background: #e8effe; color: #2449b8; }
+.informe-nota[data-nivel="Superior"] span { background: #e5f6ed; color: #146c43; }
+.informe-barra[data-nivel="Bajo"] span { background: #e06464; }
+.informe-barra[data-nivel="Básico"] span { background: #f0a429; }
+.informe-barra[data-nivel="Superior"] span { background: var(--verde); }
+.informe-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.informe-cifras article {
+  display: flex; align-items: baseline; gap: 8px; padding: 12px 14px; border-radius: 14px;
+  background: #f7f8fb; border: 1px solid var(--casilla-line);
+}
+.informe-cifras strong { font-size: 20px; font-weight: 700; color: var(--ink); }
+.informe-cifras small { font-size: 13px; color: #5b6b8c; }
+.informe-cifras .bien strong { color: #146c43; }
+.informe-cifras .mal strong { color: #b42323; }
+
+.informe-seccion { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 6px; }
+.informe-seccion h2 { margin: 0; font-size: 18px; }
+.informe-seccion small { color: var(--muted); font-size: 13px; }
+
+.informe-pregunta {
+  display: grid; gap: 16px; padding: 20px 22px; position: relative; overflow: hidden;
+}
+.informe-pregunta::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: #c9d1e3;
+}
+.informe-pregunta[data-resultado="bien"]::before { background: var(--verde); }
+.informe-pregunta[data-resultado="mal"]::before { background: #e06464; }
+.informe-pregunta-cabeza {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 14px;
+}
+.informe-num {
+  width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center;
+  background: #eef1f8; color: var(--ink); font-weight: 700; font-size: 15px;
+}
+.informe-pregunta-texto { display: grid; gap: 4px; min-width: 0; }
+.informe-ruta {
+  display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: #8b93a7; font-weight: 500;
+}
+.informe-ruta span { color: #c3c9d6; }
+.informe-enunciado { font-size: 16px; font-weight: 650; line-height: 1.4; color: var(--ink); }
+.informe-enunciado p { margin: 0; }
+.informe-enunciado p + p { margin-top: 6px; }
+.informe-resultado {
+  padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 650; white-space: nowrap;
+  background: #eef1f8; color: #5b6b8c;
+}
+.informe-pregunta[data-resultado="bien"] .informe-resultado { background: #e5f6ed; color: #146c43; }
+.informe-pregunta[data-resultado="mal"] .informe-resultado { background: #fdecec; color: #9b1c1c; }
+
 .informe-opciones {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-left: 48px;
 }
+.informe-opciones.una { grid-template-columns: 1fr; }
 .informe-opcion {
-  display: grid; gap: 6px; padding: 14px 16px; border-radius: 16px;
+  display: grid; align-content: start; gap: 8px; padding: 14px 16px; border-radius: 16px;
   border: 1px solid var(--casilla-line); background: #f7f8fb;
-  box-shadow: var(--casilla-sombra); min-height: 100%;
 }
 .informe-opcion strong {
   font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: #5b6b8c;
 }
 .informe-opcion p { margin: 0; }
-.informe-opcion.bien { background: #f3fbf6; border-color: #9ad0b4; }
-.informe-opcion.bien strong { color: #146c43; }
-.informe-opcion.mal { background: #fdf4f4; border-color: #e2b4b4; }
-.informe-opcion.mal strong { color: #9b1c1c; }
-.informe-intento {
-  margin-left: 8px; color: #6b7894; font-size: 13px; font-weight: 650;
+.informe-opcion-texto { font-size: 15px; line-height: 1.45; color: var(--ink); }
+.informe-opcion-notas {
+  display: grid; gap: 6px; margin: 2px 0 0; padding-top: 10px; border-top: 1px dashed rgba(91, 107, 140, .25);
 }
+.informe-opcion-notas div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; }
+.informe-opcion-notas dt { font-size: 12px; font-weight: 650; color: #8b93a7; }
+.informe-opcion-notas dd { margin: 0; font-size: 13px; line-height: 1.45; color: #5b6b8c; }
+.informe-opcion.bien { background: #f3fbf6; border-color: #b9e0cb; }
+.informe-opcion.bien strong { color: #146c43; }
+.informe-opcion.mal { background: #fdf6f6; border-color: #eec5c5; }
+.informe-opcion.mal strong { color: #9b1c1c; }
+.informe-opcion.vacia { border-style: dashed; background: transparent; }
+.informe-opcion.vacia p { color: var(--muted); font-size: 14px; }
 .informe-valoracion .caso-acciones .btn-oscuro,
 .informe-valoracion .caso-acciones .btn-suave { width: auto; }
 .informe-juego-cabeza {
@@ -1363,7 +1438,14 @@ a.fila-lista { text-decoration: none; color: inherit; }
   .inicio-fila { flex: none; height: auto; }
   .inicio-fila, .cats { grid-template-columns: 1fr; }
   .informe-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .informe-opciones { grid-template-columns: 1fr; }
+  .informe-opciones { grid-template-columns: 1fr; padding-left: 0; }
+  .informe-ficha-cabeza { grid-template-columns: auto minmax(0, 1fr); }
+  .informe-nota {
+    grid-column: 1 / -1; justify-items: start; text-align: left;
+    padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--casilla-line);
+  }
+  .informe-pregunta-cabeza { grid-template-columns: auto minmax(0, 1fr); }
+  .informe-resultado { grid-column: 2; justify-self: start; }
   .inicio-destacado { grid-template-columns: 1fr; }
   .inicio-cuerpo { padding: 20px; }
   .inicio-hero { margin: -20px -20px 12px; padding: 56px 20px 20px; }
@@ -2233,22 +2315,6 @@ body:has(.modal-vista) .inicio-menu-btn { display: none !important; }
 @media (max-width: 767.98px) {
   .solo-pc { display: none; }
   .solo-movil { display: inline; }
-
-  /* Encabezado de Mis dilemas: la ola azul cruza todo el ancho y el cerebro queda grande, arriba a la derecha. */
-  .marco-dilema.dl-movil-compacto app-encabezado-dilema {
-    height: 156px; overflow: hidden;
-    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 156' preserveAspectRatio='none'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%231e6cf5'/><stop offset='1' stop-color='%230b50d8'/></linearGradient></defs><path fill='%238fbaff' fill-opacity='.35' d='M0,0 H390 V142 C300,158 190,126 96,92 C44,70 14,66 0,80 Z'/><path fill='url(%23g)' d='M0,0 H390 V116 C310,138 210,104 112,72 C52,50 18,46 0,62 Z'/><path fill='none' stroke='%23bcd6ff' stroke-width='2' stroke-opacity='.55' d='M0,62 C18,46 52,50 112,72 C210,104 310,138 390,116'/><path fill='%23ffffff' fill-opacity='.08' d='M80,0 C160,36 270,54 390,42 V0 Z'/></svg>") left top / 100% 100% no-repeat;
-  }
-  .marco-dilema.dl-movil-compacto app-encabezado-dilema .lienzo { transform: none; left: 0; right: 0; width: 100%; height: 100%; }
-  .marco-dilema.dl-movil-compacto app-encabezado-dilema .ola { display: none; }
-  .marco-dilema.dl-movil-compacto app-encabezado-dilema .cerebro { top: 4px; right: 2px; width: 188px; }
-  .inicio-est.marco-dilema.dl-movil-compacto .inicio-cuerpo .inicio-hero { min-height: 0; padding-top: 150px; }
-  .inicio-est.marco-dilema.dl-movil-compacto .inicio-menu-btn {
-    top: 16px; left: 14px; width: 42px; height: 42px; border-radius: 12px;
-    background: #e7f0ff; color: #163a86; box-shadow: 0 4px 12px rgba(11, 40, 120, .12);
-  }
-  .inicio-est.marco-dilema.dl-movil-compacto .inicio-saludo h1 { font-size: 28px; font-weight: 800; line-height: 1.15; }
-  .inicio-est.marco-dilema.dl-movil-compacto .marco-descripcion { margin-top: 2px; font-size: 12.5px; color: #4d5b7c; }
 
   /* Mis dilemas: pestañas subrayadas que se deslizan de lado, y búsqueda + botón de orden en una línea. */
   .marco-claro .md-herramientas { gap: 12px; }
