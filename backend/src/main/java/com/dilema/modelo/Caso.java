@@ -18,7 +18,7 @@ public class Caso {
     public String desarrolloSituacional;
     @Column(columnDefinition = "text")
     public String contexto;
-    @Column(name = "tiempo_estimado_minutos", nullable = false)
+    @Column(name = "tiempo_estimado_minutos")
     public Integer tiempoEstimadoMin;
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

@@ -54,7 +54,10 @@ export class EditorTextoComponent implements OnDestroy {
   }
 
   emitir() {
-    this.valor.set(this.area()?.nativeElement.innerHTML ?? '');
+    const nodo = this.area()?.nativeElement;
+    if (!nodo) return;
+    const visible = (nodo.innerText ?? '').replace(/\u00a0/g, ' ').trim();
+    this.valor.set(visible ? nodo.innerHTML : '');
   }
 
   cmd(comando: string) {

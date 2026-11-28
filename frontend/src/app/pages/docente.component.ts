@@ -33,7 +33,7 @@ function opcionVacia(correcta = false) {
   return { texto: '', correcta, explicacion: '', fundamento: '' };
 }
 function preguntaVacia() {
-  return { enunciado: '', pista: '', criterio: '', peso: 0, opciones: [opcionVacia(true), opcionVacia(false)] };
+  return { enunciado: '', pista: '', criterio: '', peso: 0, opciones: [opcionVacia(), opcionVacia()] };
 }
 function horaCorta(valor: string | null | undefined) {
   if (!valor) return '—';
@@ -46,7 +46,7 @@ function casoVacio(): Caso {
     nombre: '', desarrolloSituacional: '', contexto: '', tiempoEstimadoMin: 30, sensible: false, advertencia: '',
     bloques: [{ nombre: 'Escenario 1', contexto: '', preguntas: [preguntaVacia()] }],
     rubrica: [],
-    personajes: [1, 2, 3, 4].map((n) => ({ nombre: `Persona ${n}`, descripcion: '', escenarios: [0] })),
+    personajes: [],
     repartoRubrica: 'PONDERADA'
   };
 }
@@ -1256,7 +1256,14 @@ export class CreceDirective implements AfterViewInit {
             <div class="ed-lista">
             @for (personaje of caso.personajes; track $index; let i = $index) {
               <section class="caso-casilla personaje-fila ed-persona">
-                <h3 class="ed-bloque-titulo">{{ personaje.nombre || ('Persona ' + (i + 1)) }}</h3>
+                <div class="ed-acordeon-cabeza">
+                  <h3 class="ed-bloque-titulo">{{ personaje.nombre || ('Persona ' + (i + 1)) }}</h3>
+                  @if (!bloqueado()) {
+                    <button class="ed-quitar" type="button" (click)="quitarPersonaje(i)">
+                      <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar
+                    </button>
+                  }
+                </div>
                 <div class="ed-persona-grid">
                   <label class="caso-campo">
                     <span class="caso-etiqueta">Nombre</span>
@@ -1296,6 +1303,12 @@ export class CreceDirective implements AfterViewInit {
                   </div>
                 </div>
               </section>
+            }
+            @if (!caso.personajes.length) {
+              <p class="sub">No hay personajes. El caso se puede publicar sin ellos.</p>
+            }
+            @if (!bloqueado()) {
+              <button class="ed-agregar" type="button" (click)="agregarPersonaje()">Agregar personaje</button>
             }
             </div>
           </div>
@@ -1683,6 +1696,18 @@ export class EditorCasoComponent {
       pregunta.peso = peso;
     });
   }
+  agregarPersonaje() {
+    this.caso.personajes.push({
+      nombre: '',
+      descripcion: '',
+      escenarios: this.caso.bloques.length ? [0] : []
+    });
+    this.refrescarEscena();
+  }
+  quitarPersonaje(indice: number) {
+    this.caso.personajes.splice(indice, 1);
+    this.refrescarEscena();
+  }
   agregarBloque() {
     this.caso.bloques.push({ nombre: `Escenario académico ${this.caso.bloques.length + 1}`, contexto: '', preguntas: [preguntaVacia()] });
     if (this.caso.repartoRubrica === 'EQUITATIVA') this.repartir();
@@ -1835,7 +1860,8 @@ export class EditorCasoComponent {
     this.preguntasTocadas = true;
   }
   marcar(pregunta: { opciones: { correcta: boolean }[] }, indice: number) {
-    pregunta.opciones.forEach((opcion, i) => opcion.correcta = i === indice);
+    const yaEra = pregunta.opciones[indice]?.correcta === true;
+    pregunta.opciones.forEach((opcion, i) => opcion.correcta = !yaEra && i === indice);
   }
   elegirFondo(id: string | null) { this.fondoManual.set(id); this.guardarBoceto(); }
   guardar() {

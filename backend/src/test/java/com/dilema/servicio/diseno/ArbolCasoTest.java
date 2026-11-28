@@ -55,6 +55,40 @@ class ArbolCasoTest {
     }
 
     @Test
+    @DisplayName("el HTML vacío cuenta como campo faltante en todo el caso")
+    void htmlVacioCuentaComoCampoVacio() {
+        Caso caso = casoTerminado();
+        caso.desarrolloSituacional = "<br>";
+        caso.contexto = "<p>&nbsp;</p>";
+        caso.escenarios.get(0).contexto = "<div><br></div>";
+        caso.escenarios.get(0).preguntas.get(0).enunciado = "<p></p>";
+        List<String> errores = new ArrayList<>();
+
+        new ArbolCaso.NodoCaso(caso, Set.of()).validar(errores);
+
+        assertTrue(errores.contains("Falta el desarrollo situacional."));
+        assertTrue(errores.contains("Falta el contexto."));
+        assertTrue(errores.contains("Cada escenario necesita título y contexto."));
+        assertTrue(errores.contains("Hay una pregunta sin enunciado."));
+        assertFalse(new ArbolCaso.NodoCaso(caso, Set.of()).esCompleto());
+    }
+
+    @Test
+    @DisplayName("el tiempo en cero o vacío impide dar el caso por cumplido")
+    void tiempoCeroOVacioNoCumple() {
+        for (Integer tiempo : new Integer[] { 0, null }) {
+            Caso caso = casoTerminado();
+            caso.tiempoEstimadoMin = tiempo;
+            List<String> errores = new ArrayList<>();
+
+            new ArbolCaso.NodoCaso(caso, Set.of()).validar(errores);
+
+            assertTrue(errores.contains("El tiempo estimado debe ser mayor que cero."));
+            assertFalse(new ArbolCaso.NodoCaso(caso, Set.of()).esCompleto());
+        }
+    }
+
+    @Test
     @DisplayName("un árbol terminado no produce errores")
     void arbolTerminadoNoProduceErrores() {
         Caso caso = casoTerminado();
