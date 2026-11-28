@@ -3403,64 +3403,63 @@ export class SeguimientoComponent {
       @if (dato(); as actual) {
         <section class="informe-caso">
           <article class="tarjeta informe-ficha">
-            <div class="informe-ficha-cabeza">
+            <div class="informe-ident">
               <span class="informe-avatar" aria-hidden="true">{{ iniciales(actual.estudiante) }}</span>
-              <div class="informe-ident">
-                <div class="convoca-meta">
-                  <span class="aviso-canal" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
-                  @if (consulta(); as extra) { <small>Intento {{ extra.numeroIntento }}</small> }
+              <div class="informe-ident-texto">
+                <div class="informe-etiquetas">
+                  <span class="informe-estado" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
+                  @if (consulta(); as extra) { <span class="informe-intento">Intento {{ extra.numeroIntento }}</span> }
                 </div>
                 <h2 class="informe-titulo">{{ actual.estudiante }}</h2>
-                <p class="sub">{{ actual.caso }}</p>
-              </div>
-              <div class="informe-nota" [attr.data-nivel]="nivel(actual.nota)">
-                <small>Calificación</small>
-                <strong>{{ actual.nota ?? '—' }}<em>/ 5,0</em></strong>
-                <span>Nivel {{ nivel(actual.nota) }}</span>
+                <p class="informe-caso-nombre">{{ actual.caso }}</p>
               </div>
             </div>
-            @if (actual.nota != null) {
-              <div class="informe-barra" [attr.data-nivel]="nivel(actual.nota)" role="presentation">
-                <span [style.width.%]="actual.nota / 5 * 100"></span>
+            <div class="informe-resumen">
+              <div class="informe-anillo" [style.background]="anillo(actual.nota)"
+                   role="img" [attr.aria-label]="'Calificación ' + (actual.nota ?? 'sin nota') + ' de 5,0'">
+                <div><strong>{{ actual.nota ?? '—' }}</strong><small>de 5,0</small></div>
               </div>
-            }
-            @if (actual.aciertos !== null) {
-              <div class="informe-cifras">
-                <article class="bien"><strong>{{ actual.aciertos }}</strong><small>Adecuadas</small></article>
-                <article class="mal"><strong>{{ actual.errores }}</strong><small>No adecuadas</small></article>
-                @if (actual.sinResponder) { <article><strong>{{ actual.sinResponder }}</strong><small>Sin responder</small></article> }
-                <article><strong>{{ actual.total }}</strong><small>Preguntas</small></article>
-              </div>
-            }
+              <dl class="informe-datos">
+                <div><dt>Nivel</dt><dd><span class="informe-nivel" [attr.data-nivel]="nivel(actual.nota)">{{ nivel(actual.nota) }}</span></dd></div>
+                @if (actual.aciertos !== null) {
+                  <div><dt>Adecuadas</dt><dd>{{ actual.aciertos }} <span>de {{ actual.total }}</span></dd></div>
+                  <div><dt>No adecuadas</dt><dd>{{ actual.errores }}</dd></div>
+                  @if (actual.sinResponder) { <div><dt>Sin responder</dt><dd>{{ actual.sinResponder }}</dd></div> }
+                }
+              </dl>
+            </div>
           </article>
 
           <div class="informe-seccion">
             <h2>Respuestas del intento</h2>
-            <small>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}</small>
+            <span>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}</span>
           </div>
           @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
             <article class="tarjeta informe-pregunta" [attr.data-resultado]="resultado(pregunta)">
               <header class="informe-pregunta-cabeza">
                 <span class="informe-num">{{ i + 1 }}</span>
                 <div class="informe-pregunta-texto">
-                  <small class="informe-ruta">
-                    {{ pregunta.bloque }}<span aria-hidden="true">·</span>{{ pregunta.criterio }}
-                    @if (pregunta.puntaje != null) { <span aria-hidden="true">·</span>{{ pregunta.puntaje }} pts }
-                  </small>
+                  <p class="informe-ruta">
+                    <span>{{ pregunta.bloque }}</span><span>{{ pregunta.criterio }}</span>
+                    @if (pregunta.puntaje != null) { <span>{{ pregunta.puntaje }} pts</span> }
+                  </p>
                   <div class="informe-enunciado" [innerHTML]="pregunta.enunciado"></div>
                 </div>
-                <span class="informe-resultado">{{ etiquetaResultado(pregunta) }}</span>
+                <span class="informe-resultado">
+                  <i aria-hidden="true">{{ resultado(pregunta) === 'bien' ? '✓' : resultado(pregunta) === 'mal' ? '✕' : '–' }}</i>
+                  {{ etiquetaResultado(pregunta) }}
+                </span>
               </header>
               <div class="informe-opciones" [class.una]="resultado(pregunta) === 'bien'">
                 @if (pregunta.seleccionId == null) {
                   <div class="informe-opcion vacia">
-                    <strong>Elección del estudiante</strong>
-                    <p>No respondió esta pregunta.</p>
+                    <span class="informe-opcion-tipo">Elección del estudiante</span>
+                    <p class="informe-opcion-texto">No respondió esta pregunta.</p>
                   </div>
                 }
                 @for (opcion of opcionesVisibles(pregunta); track opcion.id) {
                   <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="!opcion.correcta">
-                    <strong>{{ etiquetaOpcion(pregunta, opcion) }}</strong>
+                    <span class="informe-opcion-tipo">{{ etiquetaOpcion(pregunta, opcion) }}</span>
                     <p class="informe-opcion-texto">{{ opcion.texto }}</p>
                     @if (opcion.explicacion || opcion.fundamento) {
                       <dl class="informe-opcion-notas">
@@ -3536,6 +3535,11 @@ export class DetalleParticipacionComponent {
   etiquetaResultado(pregunta: PreguntaJuego) {
     const r = this.resultado(pregunta);
     return r === 'bien' ? 'Adecuada' : r === 'mal' ? 'No adecuada' : 'Sin responder';
+  }
+  /** Anillo de la nota: arco azul proporcional a la calificación sobre 5. */
+  anillo(nota: number | null) {
+    const grados = Math.max(0, Math.min(5, nota ?? 0)) / 5 * 360;
+    return `conic-gradient(var(--azul) ${grados}deg, #e8eefc ${grados}deg)`;
   }
   iniciales(nombre: string) {
     return (nombre ?? '').trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join('') || '?';
