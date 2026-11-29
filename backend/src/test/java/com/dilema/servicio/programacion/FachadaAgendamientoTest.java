@@ -20,6 +20,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -83,7 +84,7 @@ class FachadaAgendamientoTest {
         Contratos.SesionVista vista = fachada.agendar(docente, agenda());
 
         assertEquals("SIN_INICIAR", vista.estado());
-        assertTrue(vista.codigo().startsWith("DL-"));
+        assertNull(vista.codigo(), "el código DL-XXXX se emite al iniciar, no al agendar");
         assertEquals("Aula 1", vista.lugar());
         verify(padron).incluir(any(), org.mockito.ArgumentMatchers.eq(estudiante));
         verify(notificador).convocado(org.mockito.ArgumentMatchers.eq(estudiante), any());

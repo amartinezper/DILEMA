@@ -138,6 +138,33 @@ class AuthServicioTest {
     }
 
     @Test
+    @DisplayName("un correo que no está convocado ve que no está autorizado, no que el estudiante no existe")
+    void correoAjenoNoAutorizadoAunqueNoExista() {
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        when(sesiones.findByCodigoIgnoreCase("DILEMA-2026")).thenReturn(Optional.of(sesion));
+        when(usuarios.findByEmailIgnoreCase("otro@psicosim.edu")).thenReturn(Optional.empty());
+        Contratos.Ingreso pedido = new Contratos.Ingreso("otro@psicosim.edu", null, "DILEMA-2026", null);
+
+        ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
+
+        assertEquals("Este código pertenece a una convocatoria en la que no estás autorizado.", error.getMessage());
+    }
+
+    @Test
+    @DisplayName("un convocado no entra a una convocatoria ya finalizada")
+    void convocatoriaFinalizadaSeRechaza() {
+        Usuario estudiante = estudiante();
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        sesion.cierreReal = Hora.ahora();
+        prepararEstudiante(estudiante, sesion, true);
+        Contratos.Ingreso pedido = ingresoEstudiante();
+
+        ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
+
+        assertEquals("Esta convocatoria ya finalizó.", error.getMessage());
+    }
+
+    @Test
     @DisplayName("el estudiante se rechaza si la sesión no ha iniciado")
     void estudianteSeRechazaSiLaSesionNoHaIniciado() {
         Usuario estudiante = estudiante();

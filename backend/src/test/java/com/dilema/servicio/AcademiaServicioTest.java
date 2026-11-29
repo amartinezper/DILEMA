@@ -25,6 +25,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -186,17 +187,20 @@ class AcademiaServicioTest {
     void iniciaYFinalizaSesionDelDocente() {
         SesionCaso sesion = sesionAbierta();
         sesion.inicioReal = null;
+        sesion.codigo = null;
         when(sesiones.findById(4L)).thenReturn(Optional.of(sesion));
+        when(sesiones.findByCodigoIgnoreCase(any())).thenReturn(Optional.empty());
         when(sesiones.findByGrupo_IdAndCierreRealIsNull(8L)).thenReturn(List.of());
 
         Contratos.SesionVista iniciada = servicio.iniciar(docente, 4L);
         assertEquals("EN_CURSO", iniciada.estado());
         assertNotNull(sesion.inicioReal);
+        assertTrue(iniciada.codigo().startsWith("DL-"));
 
         servicio.finalizar(docente, 4L);
         assertNotNull(sesion.cierreReal);
-        verify(bitacora).auditar(docente, "INICIAR_SESION", "DL-AB12");
-        verify(bitacora).auditar(docente, "FINALIZAR_SESION", "DL-AB12");
+        verify(bitacora).auditar(eq(docente), eq("INICIAR_SESION"), any());
+        verify(bitacora).auditar(eq(docente), eq("FINALIZAR_SESION"), any());
     }
 
     @Test

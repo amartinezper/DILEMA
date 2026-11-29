@@ -119,16 +119,10 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                     <p class="destacado-sensible" role="note">⚠ {{ (caso.advertencia || '').trim() || 'Este caso trata temas sensibles.' }}</p>
                   }
                   @if (textoDestacado()) { <p class="destacado-resumen">{{ textoDestacado() }}</p> }
-                  @if (caso.repeticionAutorizada || caso.participacionEstado === 'EN_CURSO' || !caso.participacionEstado) {
-                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">{{ caso.participacionEstado === 'EN_CURSO' ? 'Continuar' : 'Comenzar' }} <app-icono nombre="flecha" [tamano]="20" /></button>
-                  } @else if (caso.participacionEstado === 'FINALIZADA' && caso.participacionId) {
-                    <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Ver resultados <app-icono nombre="flecha" [tamano]="20" /></a>
-                  } @else if (caso.estado === 'SIN_INICIAR') {
-                    <p class="sub claro">Esperando a que el docente inicie la sesión.</p>
-                  } @else if (caso.estado === 'FINALIZADO' && !caso.participacionId) {
-                    <p class="sub claro">No participaste. Ausencia 0,0.</p>
-                  } @else {
-                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">Comenzar <app-icono nombre="flecha" [tamano]="20" /></button>
+                  @if (puedeIngresar(caso)) {
+                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">Ingresar al caso <app-icono nombre="flecha" [tamano]="20" /></button>
+                  } @else if (verResultados(caso)) {
+                    <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Resultados <app-icono nombre="flecha" [tamano]="20" /></a>
                   }
                 } @else if (panel()) {
                   <h2>Aún no tienes casos asignados</h2>
@@ -214,16 +208,10 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                         @if (sesion.nota != null) { <span class="solo-movil">Puntaje <b>{{ notaMovil(sesion.nota) }}</b> / 5,0</span> }
                       </td>
                       <td class="derecha tm-accion">
-                        @if (sesion.repeticionAutorizada || sesion.participacionEstado === 'EN_CURSO' || !sesion.participacionEstado) {
-                          <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
-                        } @else if (sesion.participacionEstado === 'FINALIZADA' && sesion.participacionId) {
-                          <a class="adm-enlace" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Ver resultados <span aria-hidden="true">›</span></a>
-                        } @else if (sesion.estado === 'SIN_INICIAR') {
-                          <span class="gris">Esperando inicio</span>
-                        } @else if (sesion.estado === 'FINALIZADO' && !sesion.participacionId) {
-                          <span class="gris">No participaste</span>
-                        } @else {
-                          <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
+                        @if (puedeIngresar(sesion)) {
+                          <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar al caso <span aria-hidden="true">›</span></button>
+                        } @else if (verResultados(sesion)) {
+                          <a class="adm-enlace" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Resultados <span aria-hidden="true">›</span></a>
                         }
                       </td>
                     </tr>
@@ -396,15 +384,34 @@ export class PanelEstudianteComponent {
     });
   }
   /**
-   * Con un intento en curso entra directo a la simulación. Si no, pasa por el briefing (presentación, reglas y
-   * "Iniciar simulación"): el intento y su reloj empiezan allí, no al pulsar aquí.
+   * Con un intento en curso entra directo a la simulación. Si no, pasa por el briefing.
    */
   iniciarCaso(sesion: Sesion) {
+    if (!this.puedeIngresar(sesion)) return;
     if (sesion.participacionId && sesion.participacionEstado === 'EN_CURSO') {
       this.router.navigate(['/estudiante/participacion', sesion.participacionId]);
       return;
     }
     this.router.navigate(['/estudiante/sesion', sesion.id]);
+  }
+  /** Entra si el intento sigue abierto, si aún no ha presentado (dentro de la tolerancia), o si hay reintento. */
+  puedeIngresar(sesion: Sesion) {
+    if (sesion.participacionEstado === 'EN_CURSO' || sesion.repeticionAutorizada) return true;
+    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO' && sesion.ingresoHabilitado === true;
+  }
+  /** RF-22 / RF-23: primer ingreso cerrado por tolerancia o porque ya pasó el fin programado. */
+  bloqueoIngreso(sesion: Sesion) {
+    if (sesion.participacionEstado || sesion.repeticionAutorizada || sesion.estado !== 'EN_CURSO') return '';
+    if (sesion.ventanaAbierta === false) {
+      return 'Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.';
+    }
+    if (sesion.ingresoHabilitado === false) {
+      return 'Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.';
+    }
+    return '';
+  }
+  verResultados(sesion: Sesion) {
+    return !!sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE');
   }
   pendientes() { return (this.panel()?.sesiones ?? []).filter((s) => !s.participacionEstado).length; }
   enCurso() { return (this.panel()?.sesiones ?? []).filter((s) => s.participacionEstado === 'EN_CURSO').length; }
@@ -538,61 +545,100 @@ export class PanelEstudianteComponent {
   template: `
     <app-marco-estudiante activa="dilemas" [sinLeer]="sinLeer()">
       @if (sesion(); as actual) {
-        <section class="tablero">
-          <header class="saludo">
-            <p class="kicker">{{ actual.codigo }}</p>
-            <h1>Bienvenido al caso: {{ actual.caso }}</h1>
+        <section class="ingreso-caso">
+          <header class="ingreso-hero">
+            <p class="ingreso-kicker">Antes de comenzar</p>
+            <h1>{{ actual.caso }}</h1>
+            <p class="ingreso-meta">{{ actual.grupo }} · {{ actual.espacio }}@if (actual.lugar) { · {{ actual.lugar }} }</p>
           </header>
-          <article class="tarjeta stack">
+          <article class="ingreso-mensaje">
             <h2>Mensaje del docente</h2>
-            <p>{{ actual.mensaje || 'Sigue las instrucciones del caso y responde cada escena.' }}</p>
+            <p>{{ actual.mensaje || 'Lee con calma y decide en cada escena. Si sales, puedes volver a continuar el intento mientras la convocatoria siga abierta.' }}</p>
           </article>
-          <div class="grid-2">
-            <article class="tarjeta stack">
-              <h2>Reglas de participación</h2>
-              <dl class="resumen-lista">
-                <div><dt>Tiempo</dt><dd>{{ actual.tiempoMaxMin }} min</dd></div>
-                <div><dt>Ingreso</dt><dd>{{ actual.toleranciaMin }} min</dd></div>
-                <div><dt>Inicio</dt><dd>{{ horaCorta(actual.inicio) }}</dd></div>
-                <div><dt>Fin</dt><dd>{{ horaCorta(actual.fin) }}</dd></div>
-              </dl>
-              <p class="resumen-nota">La retroalimentación se muestra al finalizar.</p>
-            </article>
-            <article class="tarjeta stack">
-              <h2>Ficha</h2>
-              <dl class="resumen-lista">
-                <div><dt>Grupo</dt><dd>{{ actual.grupo }}</dd></div>
-                <div><dt>Espacio</dt><dd>{{ actual.espacio }}</dd></div>
-                <div><dt>Lugar</dt><dd>{{ actual.lugar || 'Virtual' }}</dd></div>
-                <div><dt>Estado</dt><dd>{{ actual.estado }}@if (actual.participacionEstado) { · {{ actual.participacionEstado }} }</dd></div>
-                @if (actual.nota != null) { <div><dt>Puntaje</dt><dd>{{ actual.nota }} / 5,0</dd></div> }
-                @if (actual.progreso != null) { <div><dt>Avance</dt><dd>{{ actual.progreso }}%</dd></div> }
-              </dl>
-            </article>
-          </div>
+          <ul class="ingreso-cifras">
+            <li><span>Tiempo máximo</span><strong>{{ actual.tiempoMaxMin }} min</strong></li>
+            <li><span>Plazo de ingreso</span><strong>{{ actual.toleranciaMin }} min</strong></li>
+            <li><span>Inicio</span><strong>{{ horaCorta(actual.inicio) }}</strong></li>
+            <li><span>Cierre</span><strong>{{ horaCorta(actual.fin) }}</strong></li>
+          </ul>
           @if (actual.sensible && actual.advertencia) {
-            <article class="aviso"><strong>Advertencia.</strong> {{ actual.advertencia }}</article>
+            <article class="ingreso-alerta" role="note"><strong>Advertencia.</strong> {{ actual.advertencia }}</article>
           }
-          @if (actual.contexto) { <article class="tarjeta"><h2>Contexto</h2><p>{{ actual.contexto }}</p></article> }
-          <div [innerHTML]="actual.desarrollo"></div>
-          <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
+          @if (plano(actual.contexto)) {
+            <article class="ingreso-bloque">
+              <h2>Contexto</h2>
+              <p>{{ plano(actual.contexto) }}</p>
+            </article>
+          }
+          @if (plano(actual.desarrollo)) {
+            <article class="ingreso-bloque">
+              <h2>Desarrollo situacional</h2>
+              <p>{{ plano(actual.desarrollo) }}</p>
+            </article>
+          }
+          <label class="ingreso-acepto">
+            <input type="checkbox" [(ngModel)]="acepto" />
+            <span>He leído y acepto las reglas de participación.</span>
+          </label>
           @if (error()) { <p class="error">{{ error() }}</p> }
-          <div class="row">
+          <div class="ingreso-acciones">
             <a class="btn-suave" routerLink="/estudiante">Volver al panel</a>
             @if (actual.estado === 'SIN_INICIAR') {
               <p class="sub">El docente todavía no inicia la sesión.</p>
-            } @else if (actual.participacionEstado === 'FINALIZADA' && actual.participacionId && !actual.repeticionAutorizada) {
-              <button class="btn-oscuro" type="button" (click)="ver(actual.participacionId)">Ver resultados</button>
+            } @else if (verResultados(actual) && !actual.repeticionAutorizada) {
+              <button class="btn-oscuro" type="button" (click)="ver(actual.participacionId)">Resultados</button>
+            } @else if (bloqueoIngreso(actual)) {
+              <p class="sub">{{ bloqueoIngreso(actual) }}</p>
             } @else if (actual.estado === 'FINALIZADO' && !actual.repeticionAutorizada) {
               <p class="sub">La sesión ya finalizó.</p>
-            } @else {
-              <button class="btn-oscuro" type="button" [disabled]="!acepto" (click)="iniciar(actual)">{{ actual.repeticionAutorizada ? 'Iniciar nuevo intento' : 'Iniciar simulación' }}</button>
+            } @else if (puedeIngresar(actual)) {
+              <button class="btn-oscuro" type="button" [disabled]="actual.participacionEstado !== 'EN_CURSO' && !acepto" (click)="iniciar(actual)">Ingresar al caso</button>
             }
           </div>
         </section>
       }
     </app-marco-estudiante>
-  `
+  `,
+  styles: [`
+    :host { display: block; width: 100%; min-width: 0; }
+    .ingreso-caso { display: grid; gap: 18px; width: 100%; max-width: none; min-width: 0; }
+    .ingreso-hero {
+      padding: 22px 24px; border-radius: 22px; color: #fff;
+      background: linear-gradient(135deg, #0b50d8 0%, #1a73ff 55%, #4c8dff 100%);
+      box-shadow: 0 14px 32px rgba(11, 80, 216, .22);
+    }
+    .ingreso-kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+    .ingreso-hero h1 { margin: 0; font-size: 1.7rem; line-height: 1.2; letter-spacing: -.03em; }
+    .ingreso-meta { margin: 10px 0 0; opacity: .9; font-size: .95rem; }
+    .ingreso-mensaje, .ingreso-bloque {
+      background: #fff; border: 1px solid #d7e1f2; border-radius: 18px; padding: 18px 20px;
+      box-shadow: 0 8px 22px rgba(28, 37, 65, .05);
+    }
+    .ingreso-mensaje h2, .ingreso-bloque h2 { margin: 0 0 8px; font-size: .95rem; color: #5b6b8c; text-transform: uppercase; letter-spacing: .04em; }
+    .ingreso-mensaje p, .ingreso-bloque p { margin: 0; line-height: 1.55; color: #1c2541; }
+    .ingreso-cifras {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+      margin: 0; padding: 0; list-style: none;
+    }
+    .ingreso-cifras li {
+      background: #fff; border: 1px solid #d7e1f2; border-radius: 16px; padding: 12px 14px;
+      display: grid; gap: 4px;
+    }
+    .ingreso-cifras span { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #5b6b8c; }
+    .ingreso-cifras strong { font-size: 1rem; color: #1c2541; white-space: nowrap; }
+    .ingreso-alerta { padding: 12px 14px; border-radius: 14px; background: #fff6e8; color: #7a4b00; }
+    .ingreso-acepto {
+      display: flex; gap: 12px; align-items: flex-start; background: #f4f7ff;
+      border: 1px solid #d7e1f2; border-radius: 16px; padding: 14px 16px; font-weight: 600;
+    }
+    .ingreso-acepto input { margin-top: 3px; }
+    .ingreso-acciones { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+    @media (max-width: 768px) {
+      .ingreso-cifras { grid-template-columns: 1fr 1fr; }
+      .ingreso-hero { padding: 18px; }
+      .ingreso-hero h1 { font-size: 1.35rem; }
+    }
+  `]
 })
 export class BriefingComponent {
   enlaces = enlaces;
@@ -619,7 +665,27 @@ export class BriefingComponent {
       error: (falla) => this.error.set(mensajeError(falla))
     });
   }
-  ver(id: number) { this.router.navigate(['/estudiante/participacion', id]); }
+  puedeIngresar(sesion: Sesion) {
+    if (sesion.participacionEstado === 'EN_CURSO' || sesion.repeticionAutorizada) return true;
+    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO' && sesion.ingresoHabilitado === true;
+  }
+  verResultados(sesion: Sesion) {
+    return !!sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE');
+  }
+  bloqueoIngreso(sesion: Sesion) {
+    if (sesion.participacionEstado || sesion.repeticionAutorizada || sesion.estado !== 'EN_CURSO') return '';
+    if (sesion.ventanaAbierta === false) {
+      return 'Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.';
+    }
+    if (sesion.ingresoHabilitado === false) {
+      return 'Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.';
+    }
+    return '';
+  }
+  plano(html: string) { return textoPlano(html); }
+  ver(id: number | null) {
+    if (id) this.router.navigate(['/estudiante/participacion', id]);
+  }
   horaCorta(valor: string | null | undefined) {
     if (!valor) return '—';
     const fecha = new Date(valor);

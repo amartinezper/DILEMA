@@ -7,6 +7,7 @@ import com.dilema.modelo.CriterioRubrica;
 import com.dilema.modelo.Escenario;
 import com.dilema.modelo.Grupo;
 import com.dilema.modelo.Opcion;
+import com.dilema.modelo.AutorizacionRepeticion;
 import com.dilema.modelo.Participacion;
 import com.dilema.modelo.Permiso;
 import com.dilema.modelo.Pregunta;
@@ -100,6 +101,18 @@ class ParticipacionServicioTest {
     }
 
     @Test
+    @DisplayName("RF-25 con autorización puede repetir aunque la convocatoria ya haya cerrado")
+    void reintentoAutorizadoAunqueLaSesionHayaCerrado() {
+        Participacion previa = enCurso();
+        previa.fin = Hora.ahora();
+        previa.autorizacion = new AutorizacionRepeticion();
+        sesion.cierreReal = Hora.ahora();
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of(previa));
+        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
+        assertEquals("EN_CURSO", vista.estado());
+    }
+
+    @Test
     @DisplayName("RF-10 responde, cambia y deshace")
     void responderYDeshacer() {
         Participacion participacion = enCurso();
@@ -151,7 +164,8 @@ class ParticipacionServicioTest {
         assertThrows(ReglaNegocio.class, () -> servicio.autorizarRepeticion(docente, 11L));
         sesion.cierreReal = Hora.ahora();
         participacion.autorizacion = null;
-        assertThrows(ReglaNegocio.class, () -> servicio.autorizarRepeticion(docente, 11L));
+        servicio.autorizarRepeticion(docente, 11L);
+        assertNotNull(participacion.autorizacion);
     }
 
     @Test
@@ -171,7 +185,7 @@ class ParticipacionServicioTest {
         Contratos.PanelEstudiante panel = servicio.panel(estudiante);
         assertEquals(1, panel.sesiones().size());
         verify(bitacora).registrarUnaVez(org.mockito.ArgumentMatchers.eq(estudiante),
-                org.mockito.ArgumentMatchers.eq("sesion:4:asignado"), org.mockito.ArgumentMatchers.eq("CORREO"),
+                org.mockito.ArgumentMatchers.eq("sesion:4:asignado"), org.mockito.ArgumentMatchers.eq("SISTEMA"),
                 org.mockito.ArgumentMatchers.eq("Caso asignado"), any(), any());
         assertTrue(panel.avisos().stream().anyMatch(a -> a.titulo().equals("Caso asignado") && a.id() == 70L));
         assertTrue(panel.avisos().stream().anyMatch(a -> a.titulo().equals("Nota del caso") && a.id() == 71L));

@@ -36,6 +36,7 @@ public final class Contratos {
                               Long grupoId, String grupo, String espacio, String desarrollo, String contexto,
                               boolean sensible, String advertencia, Long participacionId, String participacionEstado,
                               Double nota, Integer progreso, boolean repeticionAutorizada,
+                              boolean ventanaAbierta, boolean ingresoHabilitado,
                               List<PersonajeIn> personajes, List<EscenarioVista> escenarios) {}
     /** Nombre y contexto de un escenario: el briefing los usa para asignar el mismo elenco que la simulación. */
     public record EscenarioVista(String nombre, String contexto) {}

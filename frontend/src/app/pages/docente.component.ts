@@ -2569,7 +2569,7 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
                 @for (sesion of paginaSesiones(); track sesion.id) {
                   @let cuando = fecha(sesion.inicio).split(' · ');
                   <tr>
-                    <td class="pg-td-caso"><span class="pg-caso" [title]="sesion.caso">{{ sesion.caso }}</span><span class="pg-codigo">{{ sesion.codigo }}</span></td>
+                    <td class="pg-td-caso"><span class="pg-caso" [title]="sesion.caso">{{ sesion.caso }}</span><span class="pg-codigo">{{ sesion.codigo || 'Se genera al iniciar' }}</span></td>
                     <td class="pg-td-grupo"><span [title]="sesion.grupo">{{ sesion.grupo }}</span></td>
                     <td class="pg-td-inicio"><span class="pg-dia">{{ cuando[0] }}</span><span class="pg-hora">{{ cuando[1] }}</span></td>
                     <td class="pg-td-estado"><span class="pg-estado" [attr.data-estado]="sesion.estado"><i aria-hidden="true"></i>{{ etiquetaEstadoSesion(sesion.estado) }}</span></td>
@@ -2579,9 +2579,9 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
                           <button class="pg-principal" type="button" (click)="accion(sesion.id, 'iniciar')"
                             [attr.aria-label]="'Iniciar la sesión ' + sesion.codigo">Iniciar</button>
                         } @else if (sesion.estado === 'EN_CURSO') {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Bitácora de la sesión ' + sesion.codigo">Bitácora <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" routerLink="/docente/seguimiento" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Bitácora de la sesión ' + (sesion.codigo || sesion.caso)">Bitácora <span aria-hidden="true">›</span></a>
                         } @else {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Reportes de la sesión ' + sesion.codigo">Ver reportes <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" routerLink="/docente/seguimiento" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Reportes de la sesión ' + (sesion.codigo || sesion.caso)">Ver reportes <span aria-hidden="true">›</span></a>
                         }
                         @if (sesion.estado === 'FINALIZADO') {
                           <span class="pg-mas-vacio" aria-hidden="true"></span>
@@ -2811,7 +2811,7 @@ export class ProgramarComponent {
     const estado = this.filtroEstado();
     const q = (this.busqueda() + ' ' + this.filtro.texto()).trim().toLowerCase();
     return this.sesiones().filter((s) => (estado === 'TODAS' || s.estado === estado)
-      && (!q || q.split(/\s+/).every((t) => s.caso.toLowerCase().includes(t) || s.codigo.toLowerCase().includes(t) || s.grupo.toLowerCase().includes(t))));
+      && (!q || q.split(/\s+/).every((t) => s.caso.toLowerCase().includes(t) || (s.codigo ?? '').toLowerCase().includes(t) || s.grupo.toLowerCase().includes(t))));
   });
   readonly porPagina = 7;
   readonly paginaSesiones = computed(() => paginar(this.sesionesFiltradas(), this.pagina(), this.porPagina));
@@ -2972,7 +2972,7 @@ export class ProgramarComponent {
     this.tolerancia = sesion.toleranciaMin;
     this.lugar = sesion.lugar || '';
     this.mensaje = sesion.mensaje || '';
-    this.ok.set('Estás editando la convocatoria ' + sesion.codigo + '.');
+    this.ok.set('Estás editando la convocatoria' + (sesion.codigo ? ' ' + sesion.codigo : '') + '.');
     this.error.set('');
   }
   guardarEdicion() {
@@ -3290,6 +3290,7 @@ export class SeguimientoComponent {
   enlaces = enlaces;
   private http = inject(HttpClient);
   private router = inject(Router);
+  private route = inject(ActivatedRoute);
   private filtro = inject(BusquedaService);
   sesiones = signal<Sesion[]>([]);
   realizadas = signal<SesionRealizada[]>([]);
@@ -3303,9 +3304,11 @@ export class SeguimientoComponent {
   paginaActual() { return paginaValida(this.pagina(), this.visibles().length); }
   filasPagina() { return paginaDe(this.visibles(), this.paginaActual()); }
   constructor() {
+    const pedida = Number(this.route.snapshot.queryParamMap.get('sesion'));
     this.http.get<Sesion[]>('/api/docente/sesiones').subscribe((dato) => {
       this.sesiones.set(dato);
-      if (dato[0] && this.vista === 'todas') this.ver(dato[0].id);
+      const id = dato.some((s) => s.id === pedida) ? pedida : dato[0]?.id;
+      if (id && this.vista === 'todas') this.ver(id);
     });
     this.http.get<SesionRealizada[]>('/api/docente/seguimiento/sesiones').subscribe((dato) => this.realizadas.set(dato));
   }

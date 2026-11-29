@@ -21,8 +21,8 @@ import java.time.LocalDateTime;
 
 /**
  * Facade (RF-04) + Chain (RF-18) + Factory Method (RF-20) + Observer (RF-21).
- * El docente agenda en una sola operación; la cadena valida; el código nace único;
- * cada estudiante autorizado recibe el correo.
+ * El docente agenda en una sola operación; la cadena valida.
+ * El código DL-XXXX se emite al iniciar la convocatoria, no al crearla.
  */
 @Component
 public class FachadaAgendamiento {
@@ -34,7 +34,6 @@ public class FachadaAgendamiento {
     private final BitacoraServicio bitacora;
     private final Mapeador mapeador;
     private final CadenaAgendamiento cadena = new CadenaAgendamiento();
-    private final FabricaCodigo fabricaCodigo = new FabricaCodigoAlfanumerico();
 
     public FachadaAgendamiento(CasoRepo casos, GrupoRepo grupos, SesionRepo sesiones, PadronConvocatoria padron,
                                NotificadorConvocatoria notificador, BitacoraServicio bitacora, Mapeador mapeador) {
@@ -63,13 +62,12 @@ public class FachadaAgendamiento {
         sesion.toleranciaMin = entrada.toleranciaMin();
         sesion.lugar = entrada.lugar() == null ? "" : entrada.lugar().trim();
         sesion.mensaje = entrada.mensaje();
-        sesion.codigo = fabricaCodigo.emitir(valor -> sesiones.findByCodigoIgnoreCase(valor).isPresent());
         sesiones.save(sesion);
         for (Usuario estudiante : grupo.estudiantes) {
             padron.incluir(sesion, estudiante);
             notificador.convocado(estudiante, sesion);
         }
-        bitacora.auditar(docente, "AGENDAR", caso.nombre + " / " + sesion.codigo);
+        bitacora.auditar(docente, "AGENDAR", caso.nombre);
         return mapeador.sesion(sesion);
     }
 

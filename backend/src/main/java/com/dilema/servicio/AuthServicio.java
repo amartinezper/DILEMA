@@ -109,21 +109,27 @@ public class AuthServicio {
     class AutenticacionEstudiante implements Autenticacion {
         @Override
         public Resultado ingresar(Contratos.Ingreso pedido) {
-            Usuario usuario = usuarios.findByEmailIgnoreCase(nulo(pedido.email()))
-                    .filter(u -> u.activo && u.rol == Catalogo.Rol.ESTUDIANTE)
-                    .orElseThrow(() -> new ReglaNegocio("No hay un estudiante activo con ese correo institucional."));
             SesionCaso sesion = sesiones.findByCodigoIgnoreCase(nulo(pedido.codigoAutorizacion()))
                     .orElseThrow(() -> new ReglaNegocio("El código de autorización no corresponde a una convocatoria."));
+            Usuario usuario = usuarios.findByEmailIgnoreCase(nulo(pedido.email()))
+                    .filter(u -> u.activo && u.rol == Catalogo.Rol.ESTUDIANTE)
+                    .orElse(null);
+            if (usuario == null || !autorizados.existsBySesionIdAndEstudianteId(sesion.id, usuario.id)) {
+                throw new ReglaNegocio("Este código pertenece a una convocatoria en la que no estás autorizado.");
+            }
             if (sesion.caso.estado != Catalogo.EstadoCaso.PUBLICADO) {
                 throw new ReglaNegocio("El caso de esta convocatoria no está publicado.");
-            }
-            if (!autorizados.existsBySesionIdAndEstudianteId(sesion.id, usuario.id)) {
-                throw new ReglaNegocio("Este código pertenece a una convocatoria en la que no estás autorizado.");
             }
             if (sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) {
                 throw new ReglaNegocio("La sesión todavía no ha sido iniciada por el docente.");
             }
-            boolean yaParticipa = !participaciones.findByEstudianteIdAndSesionId(usuario.id, sesion.id).isEmpty();
+            var propias = participaciones.findByEstudianteIdAndSesionId(usuario.id, sesion.id);
+            boolean yaParticipa = !propias.isEmpty();
+            boolean reintento = propias.stream().anyMatch(p -> p.autorizacion != null);
+            if (sesion.estado() == Catalogo.EstadoSesion.FINALIZADO && !reintento) {
+                if (yaParticipa) return new Resultado(usuario, sesion);
+                throw new ReglaNegocio("Esta convocatoria ya finalizó.");
+            }
             LocalDateTime ahora = Hora.ahora();
             if (sesion.estado() == Catalogo.EstadoSesion.EN_CURSO && !yaParticipa) {
                 if (!sesion.ventanaAbierta(ahora)) {

@@ -272,7 +272,7 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
             <div class="decidir-extra">
               @if (modoEstudiante()) {
                 @if (tieneNarracion()) { <button type="button" (click)="releer()">Ver narración otra vez</button> }
-                <button type="button" (click)="deshacer.emit()">Deshacer última respuesta</button>
+                <button type="button" (click)="confirmarDeshacer()">Deshacer última respuesta</button>
               }
             </div>
           </section>
@@ -1187,6 +1187,12 @@ export class NovelaReproductorComponent implements OnDestroy {
     if (this.paso()?.tipo !== 'pregunta') return;
     this.efectos.sonar('elegir');
     this.elegir(i);
+  }
+
+  /** Quitar la última respuesta también borra la opción de una pregunta anterior. */
+  confirmarDeshacer(): void {
+    if (!confirm('Esto quita la respuesta de una pregunta anterior. ¿Quieres continuar?')) return;
+    this.deshacer.emit();
   }
 
   /**

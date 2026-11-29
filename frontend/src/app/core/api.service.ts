@@ -60,11 +60,13 @@ export interface Persona { id: number; nombre: string; email: string; }
 export interface Grupo { id: number; nombre: string; espacioAcademico: string; docente: Persona; estudiantes: Persona[]; }
 export interface EscenarioVista { nombre: string; contexto: string; }
 export interface Sesion {
-  id: number; codigo: string; estado: string; inicio: string; fin: string; tiempoMaxMin: number; toleranciaMin: number;
+  id: number; codigo: string | null; estado: string; inicio: string; fin: string; tiempoMaxMin: number; toleranciaMin: number;
   lugar: string; mensaje: string; casoId: number; caso: string; grupoId: number; grupo: string; espacio: string;
   desarrollo: string; contexto: string; sensible: boolean; advertencia: string;
   participacionId: number | null; participacionEstado: string | null; nota: number | null; progreso: number | null;
   repeticionAutorizada: boolean;
+  ventanaAbierta?: boolean;
+  ingresoHabilitado?: boolean;
   /** Personajes (con sus escenarios) y escenarios del caso, para la novela del briefing. */
   personajes?: PersonajeCaso[]; escenarios?: EscenarioVista[];
 }

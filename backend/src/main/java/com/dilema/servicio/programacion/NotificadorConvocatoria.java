@@ -23,9 +23,12 @@ public class NotificadorConvocatoria {
 
     public void convocado(Usuario estudiante, SesionCaso sesion) {
         String mensaje = sesion.mensaje == null ? "" : sesion.mensaje.trim();
+        boolean hayCodigo = sesion.codigo != null && !sesion.codigo.isBlank();
         String cuerpo = (mensaje.isEmpty() ? "" : mensaje + "\n\n")
                 + "Caso: " + sesion.caso.nombre + "\n"
-                + "Código de autorización: " + sesion.codigo + "\n"
+                + (hayCodigo
+                ? "Código de autorización: " + sesion.codigo + "\n"
+                : "El código de autorización (DL-XXXX) se enviará cuando el docente inicie la convocatoria.\n")
                 + "URL: " + urlApp + "/ingreso\n"
                 + "Inicio: " + sesion.inicio + "\n"
                 + "Fin: " + sesion.fin
@@ -57,7 +60,9 @@ public class NotificadorConvocatoria {
 
     public void sesionIniciada(Usuario estudiante, SesionCaso sesion) {
         bitacora.avisar(estudiante, "CORREO", "La sesión inició: " + sesion.caso.nombre,
-                "El docente inició la sesión. Código: " + sesion.codigo + "\nURL: " + urlApp + "/ingreso");
+                "El docente inició la convocatoria.\nCaso: " + sesion.caso.nombre
+                        + "\nCódigo de autorización: " + sesion.codigo
+                        + "\nURL: " + urlApp + "/ingreso");
     }
 
     public void sesionCerrada(Usuario estudiante, SesionCaso sesion) {

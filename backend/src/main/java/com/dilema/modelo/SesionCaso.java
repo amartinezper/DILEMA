@@ -26,7 +26,7 @@ public class SesionCaso {
     public String lugar;
     @Column(name = "mensaje_personalizado", columnDefinition = "text")
     public String mensaje;
-    @Column(name = "codigo_autorizacion", nullable = false, unique = true, length = 20)
+    @Column(name = "codigo_autorizacion", unique = true, length = 20)
     public String codigo;
     @Column(name = "inicio_real")
     public LocalDateTime inicioReal;

@@ -80,7 +80,7 @@ public class ParticipacionServicio {
             return mapeador.sesion(sesion, ultima, vinculosDe(sesion.caso));
         }).toList();
         for (SesionCaso sesion : propias) {
-            bitacora.registrarUnaVez(estudiante, "sesion:" + sesion.id + ":asignado", "CORREO", "Caso asignado",
+            bitacora.registrarUnaVez(estudiante, "sesion:" + sesion.id + ":asignado", "SISTEMA", "Caso asignado",
                     sesion.caso.nombre + ". " + (sesion.mensaje == null ? "" : sesion.mensaje), sesion.inicio);
             if (sesion.estado() == Catalogo.EstadoSesion.EN_CURSO) {
                 bitacora.registrarUnaVez(estudiante, "sesion:" + sesion.id + ":recordatorio", "SISTEMA",
@@ -111,7 +111,6 @@ public class ParticipacionServicio {
             throw new AccesoDenegado("No estás autorizado en esta convocatoria.");
         }
         LocalDateTime ahora = Hora.ahora();
-        puerta.sesionAbierta(sesion, ahora);
         List<Participacion> propias = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id);
         Participacion enCurso = propias.stream().filter(Participacion::enCurso).findFirst().orElse(null);
         if (enCurso != null) {
@@ -119,6 +118,8 @@ public class ParticipacionServicio {
             return vista(enCurso, false);
         }
         Participacion previa = propias.stream().filter(Participacion::finalizada).max(Comparator.comparing(p -> p.id)).orElse(null);
+        boolean reintento = previa != null && previa.autorizacion != null;
+        if (!reintento) puerta.sesionAbierta(sesion, ahora);
         puerta.puedeRepetir(previa);
         if (previa == null) puerta.ingresoTardio(sesion, ahora);
         Participacion nueva = new Participacion();
@@ -193,8 +194,8 @@ public class ParticipacionServicio {
         if (!participacion.sesion.caso.docente.id.equals(docente.id)) {
             throw new AccesoDenegado("Solo el docente que creó el caso puede autorizar otro intento.");
         }
-        if (participacion.sesion.estado() != Catalogo.EstadoSesion.EN_CURSO) {
-            throw new ReglaNegocio("No se puede autorizar otro intento porque la sesión no está en curso.");
+        if (participacion.sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) {
+            throw new ReglaNegocio("No se puede autorizar otro intento porque la sesión todavía no inicia.");
         }
         if (!participacion.finalizada()) throw new ReglaNegocio("Solo se autoriza repetir un intento ya terminado.");
         Participacion ultima = participaciones.findByEstudianteIdAndSesionId(participacion.estudiante.id, participacion.sesion.id)
@@ -206,9 +207,11 @@ public class ParticipacionServicio {
             throw new ReglaNegocio("Ese intento ya tiene permiso para repetirse.");
         }
         AutorizacionRepeticion permiso = new AutorizacionRepeticion();
+        permiso.id = participacion.id;
         permiso.participacion = participacion;
         permiso.fechaAutorizacion = Hora.ahora();
         participacion.autorizacion = permiso;
+        participaciones.save(participacion);
         if (notificador != null) notificador.repeticion(participacion.estudiante, participacion.sesion);
         bitacora.avisar(participacion.estudiante, "SISTEMA", "Repetición autorizada",
                 "El docente autorizó un nuevo intento de " + participacion.sesion.caso.nombre + ".");
