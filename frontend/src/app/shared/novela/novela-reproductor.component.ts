@@ -272,7 +272,13 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
             <div class="decidir-extra">
               @if (modoEstudiante()) {
                 @if (tieneNarracion()) { <button type="button" (click)="releer()">Ver narración otra vez</button> }
-                <button type="button" (click)="confirmarDeshacer()">Deshacer última respuesta</button>
+                @if (!avisoDeshacer()) {
+                  <button type="button" (click)="confirmarDeshacer()">Deshacer última respuesta</button>
+                } @else {
+                  <p class="aviso-deshacer" role="status">Esto quita la respuesta de una pregunta anterior.</p>
+                  <button type="button" class="confirmar-deshacer" (click)="aceptarDeshacer()">Sí, quitarla</button>
+                  <button type="button" (click)="avisoDeshacer.set(false)">Cancelar</button>
+                }
               }
             </div>
           </section>
@@ -438,9 +444,11 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
       background: rgba(255, 255, 255, .85); transform: rotate(-12deg); }
     .decidir-acciones { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
     .atajo-teclado { font: 600 1.15rem/1 var(--mano); color: #4d5674; }
-    .decidir-extra { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+    .decidir-extra { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; align-items: center; }
     .decidir-extra button { border: 0; background: none; padding: 4px 6px; cursor: pointer; font: 600 1.2rem/1 var(--mano); color: var(--tinta);
       text-decoration: underline; text-decoration-color: rgba(31, 63, 176, .35); text-underline-offset: 4px; }
+    .aviso-deshacer { margin: 0; width: 100%; text-align: center; font: 700 1.15rem/1.35 var(--mano); color: var(--rojo); }
+    .decidir-extra .confirmar-deshacer { color: var(--rojo); text-decoration-color: rgba(192, 41, 79, .45); }
 
     .hoja-fin { position: relative; width: min(460px, 100%); padding: 34px 40px 40px; text-align: center; display: grid; justify-items: center; gap: 10px;
       background: repeating-linear-gradient(180deg, transparent 0 21px, var(--renglon) 21px 22px), var(--papel);
@@ -712,6 +720,8 @@ export class NovelaReproductorComponent implements OnDestroy {
   readonly finEscena = signal<{ numero: number; ultima: boolean } | null>(null);
   /** Nota adhesiva "¡Anotado!" (unos segundos después de anotar). */
   readonly avisoAnotado = signal(false);
+  /** Aviso en la página al deshacer: quita la opción de una pregunta anterior (sin el diálogo del navegador). */
+  readonly avisoDeshacer = signal(false);
   private temporizadorAviso?: ReturnType<typeof setTimeout>;
   private readonly escena = viewChild(EscenaNovelaComponent);
   private entradaHistorial = false;
@@ -1191,7 +1201,10 @@ export class NovelaReproductorComponent implements OnDestroy {
 
   /** Quitar la última respuesta también borra la opción de una pregunta anterior. */
   confirmarDeshacer(): void {
-    if (!confirm('Esto quita la respuesta de una pregunta anterior. ¿Quieres continuar?')) return;
+    this.avisoDeshacer.set(true);
+  }
+  aceptarDeshacer(): void {
+    this.avisoDeshacer.set(false);
     this.deshacer.emit();
   }
 

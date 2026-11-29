@@ -122,7 +122,7 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                   @if (puedeIngresar(caso)) {
                     <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">Ingresar al caso <app-icono nombre="flecha" [tamano]="20" /></button>
                   } @else if (verResultados(caso)) {
-                    <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Resultados <app-icono nombre="flecha" [tamano]="20" /></a>
+                    <button class="btn-resolver" type="button" (click)="abrirResultados(caso)">Resultados <app-icono nombre="flecha" [tamano]="20" /></button>
                   }
                 } @else if (panel()) {
                   <h2>Aún no tienes casos asignados</h2>
@@ -211,7 +211,7 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                         @if (puedeIngresar(sesion)) {
                           <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar al caso <span aria-hidden="true">›</span></button>
                         } @else if (verResultados(sesion)) {
-                          <a class="adm-enlace" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Resultados <span aria-hidden="true">›</span></a>
+                          <button class="adm-enlace" type="button" (click)="abrirResultados(sesion)">Resultados <span aria-hidden="true">›</span></button>
                         }
                       </td>
                     </tr>
@@ -411,7 +411,19 @@ export class PanelEstudianteComponent {
     return '';
   }
   verResultados(sesion: Sesion) {
-    return !!sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE');
+    if (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE') return true;
+    if (this.puedeIngresar(sesion) || sesion.estado === 'SIN_INICIAR') return false;
+    return sesion.estado === 'FINALIZADO' || sesion.ventanaAbierta === false || sesion.ingresoHabilitado === false;
+  }
+  /** Abre el intento cerrado o pide la ausencia en 0,0 si no se presentó. */
+  abrirResultados(sesion: Sesion) {
+    if (sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE')) {
+      this.router.navigate(['/estudiante/participacion', sesion.participacionId]);
+      return;
+    }
+    this.http.get<Participacion>(`/api/estudiante/sesiones/${sesion.id}/resultado`).subscribe({
+      next: (intento) => this.router.navigate(['/estudiante/participacion', intento.id])
+    });
   }
   pendientes() { return (this.panel()?.sesiones ?? []).filter((s) => !s.participacionEstado).length; }
   enCurso() { return (this.panel()?.sesiones ?? []).filter((s) => s.participacionEstado === 'EN_CURSO').length; }
@@ -586,7 +598,7 @@ export class PanelEstudianteComponent {
             @if (actual.estado === 'SIN_INICIAR') {
               <p class="sub">El docente todavía no inicia la sesión.</p>
             } @else if (verResultados(actual) && !actual.repeticionAutorizada) {
-              <button class="btn-oscuro" type="button" (click)="ver(actual.participacionId)">Resultados</button>
+              <button class="btn-oscuro" type="button" (click)="abrirResultados(actual)">Resultados</button>
             } @else if (bloqueoIngreso(actual)) {
               <p class="sub">{{ bloqueoIngreso(actual) }}</p>
             } @else if (actual.estado === 'FINALIZADO' && !actual.repeticionAutorizada) {
@@ -670,7 +682,19 @@ export class BriefingComponent {
     return !sesion.participacionEstado && sesion.estado === 'EN_CURSO' && sesion.ingresoHabilitado === true;
   }
   verResultados(sesion: Sesion) {
-    return !!sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE');
+    if (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE') return true;
+    if (this.puedeIngresar(sesion) || sesion.estado === 'SIN_INICIAR') return false;
+    return sesion.estado === 'FINALIZADO' || sesion.ventanaAbierta === false || sesion.ingresoHabilitado === false;
+  }
+  abrirResultados(sesion: Sesion) {
+    if (sesion.participacionId && (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE')) {
+      this.router.navigate(['/estudiante/participacion', sesion.participacionId]);
+      return;
+    }
+    this.http.get<Participacion>(`/api/estudiante/sesiones/${sesion.id}/resultado`).subscribe({
+      next: (intento) => this.router.navigate(['/estudiante/participacion', intento.id]),
+      error: (falla) => this.error.set(mensajeError(falla))
+    });
   }
   bloqueoIngreso(sesion: Sesion) {
     if (sesion.participacionEstado || sesion.repeticionAutorizada || sesion.estado !== 'EN_CURSO') return '';

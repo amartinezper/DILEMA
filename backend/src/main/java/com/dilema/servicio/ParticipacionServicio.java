@@ -5,6 +5,7 @@ import com.dilema.modelo.*;
 import com.dilema.repo.EscenarioPersonajeRepo;
 import com.dilema.repo.ParticipacionRepo;
 import com.dilema.repo.SesionRepo;
+import com.dilema.servicio.evaluacion.CalificacionParcial;
 import com.dilema.servicio.evaluacion.EstadoDeParticipacion;
 import com.dilema.servicio.evaluacion.EstrategiaCalificacion;
 import com.dilema.servicio.evaluacion.ExplicacionReal;
@@ -77,6 +78,7 @@ public class ParticipacionServicio {
         List<Contratos.SesionVista> sesionesVista = propias.stream().map(sesion -> {
             Participacion ultima = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
                     .max(Comparator.comparing(p -> p.id)).orElse(null);
+            if (ultima == null) ultima = registrarAusenciaSiCerro(estudiante, sesion);
             return mapeador.sesion(sesion, ultima, vinculosDe(sesion.caso));
         }).toList();
         for (SesionCaso sesion : propias) {
@@ -130,6 +132,26 @@ public class ParticipacionServicio {
         nueva.inicio = ahora;
         participaciones.save(nueva);
         return vista(nueva, false);
+    }
+
+    /** Resultado del estudiante en esa convocatoria: el intento cerrado o la ausencia en 0,0. */
+    @Transactional
+    public Contratos.ParticipacionVista resultado(Usuario estudiante, Long sesionId) {
+        proxy.participar(estudiante);
+        SesionCaso sesion = sesiones.findById(sesionId).orElseThrow(() -> new NoEncontrado("Sesión no encontrada."));
+        if (!padron.esta(sesion, estudiante)) {
+            throw new AccesoDenegado("No estás autorizado en esta convocatoria.");
+        }
+        Participacion ultima = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
+                .max(Comparator.comparing(p -> p.id)).orElse(null);
+        if (ultima != null && ultima.enCurso()) {
+            if (cerrarSiVencio(ultima, Hora.ahora())) return vista(ultima, true);
+            return vista(ultima, false);
+        }
+        if (ultima != null) return vista(ultima, true);
+        Participacion ausencia = registrarAusenciaSiCerro(estudiante, sesion);
+        if (ausencia == null) throw new ReglaNegocio("Todavía no hay resultados para esta convocatoria.");
+        return vista(ausencia, true);
     }
 
     @Transactional
@@ -239,6 +261,23 @@ public class ParticipacionServicio {
             }
         }
         return filas;
+    }
+
+    /**
+     * Si la sesión ya empezó y el estudiante ya no puede entrar por primera vez, queda ausente en 0,0
+     * para que pueda ver resultados aunque no se haya presentado.
+     */
+    private Participacion registrarAusenciaSiCerro(Usuario estudiante, SesionCaso sesion) {
+        if (sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) return null;
+        if (sesion.estado() != Catalogo.EstadoSesion.FINALIZADO && sesion.permiteIngreso(Hora.ahora())) return null;
+        Participacion ausencia = new Participacion();
+        ausencia.estudiante = estudiante;
+        ausencia.sesion = sesion;
+        ausencia.casoId = sesion.caso.id;
+        ausencia.numeroIntento = 1;
+        ausencia.fijarNota(new CalificacionParcial().calcularPuntaje(ausencia));
+        participaciones.save(ausencia);
+        return ausencia;
     }
 
     private boolean cerrarSiVencio(Participacion participacion, LocalDateTime ahora) {

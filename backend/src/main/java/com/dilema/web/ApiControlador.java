@@ -73,6 +73,11 @@ public class ApiControlador {
         return participaciones.iniciar(FiltroToken.actual(request), id);
     }
 
+    @GetMapping("/estudiante/sesiones/{id}/resultado")
+    Contratos.ParticipacionVista resultadoSesion(@PathVariable Long id, HttpServletRequest request) {
+        return participaciones.resultado(FiltroToken.actual(request), id);
+    }
+
     @GetMapping("/participaciones/{id}")
     Contratos.ParticipacionVista ver(@PathVariable Long id, HttpServletRequest request) {
         return participaciones.ver(FiltroToken.actual(request), id);

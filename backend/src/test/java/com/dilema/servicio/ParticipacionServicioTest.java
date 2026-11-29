@@ -192,6 +192,35 @@ class ParticipacionServicioTest {
         assertEquals(1, panel.sinLeer(), "solo cuenta los avisos no leídos");
     }
 
+    @Test
+    @DisplayName("si la convocatoria ya cerró y no se presentó, el panel deja ausente en 0,0 para ver resultados")
+    void panelAusenteCuandoCerroSinPresentarse() {
+        sesion.fin = Hora.ahora().minusMinutes(1);
+        when(sesiones.delEstudiante(2L)).thenReturn(List.of(sesion));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(bitacora.avisosDe(estudiante)).thenReturn(List.of());
+
+        Contratos.PanelEstudiante panel = servicio.panel(estudiante);
+        Contratos.SesionVista vista = panel.sesiones().get(0);
+        assertEquals("AUSENTE", vista.participacionEstado());
+        assertEquals(0.0, vista.nota());
+        assertNotNull(vista.participacionId());
+        verify(participaciones).save(any(Participacion.class));
+    }
+
+    @Test
+    @DisplayName("si el docente aún no inicia, el panel no inventa una ausencia")
+    void panelNoAusentaSesionSinIniciar() {
+        sesion.inicioReal = null;
+        when(sesiones.delEstudiante(2L)).thenReturn(List.of(sesion));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(bitacora.avisosDe(estudiante)).thenReturn(List.of());
+
+        Contratos.PanelEstudiante panel = servicio.panel(estudiante);
+        assertNull(panel.sesiones().get(0).participacionEstado());
+        verify(participaciones, org.mockito.Mockito.never()).save(any(Participacion.class));
+    }
+
     private com.dilema.modelo.Notificacion notificacion(long id, String titulo, boolean leida) {
         com.dilema.modelo.Notificacion n = new com.dilema.modelo.Notificacion();
         n.id = id;
