@@ -56,7 +56,7 @@ class ProxyParticipacionTest {
         SesionCaso sesion = sesionEnCurso();
         LocalDateTime ahora = LocalDateTime.of(2026, 6, 2, 9, 10);
         sesion.cierreReal = ahora;
-        assertEquals("Esta sesión ya finalizó, así que ya no puedes participar.",
+        assertEquals("Esta convocatoria ya finalizó.",
                 assertThrows(ReglaNegocio.class, () -> proxy.sesionAbierta(sesion, ahora)).getMessage());
     }
 

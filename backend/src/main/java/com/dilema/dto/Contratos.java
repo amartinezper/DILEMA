@@ -58,14 +58,15 @@ public final class Contratos {
                                      int segundosMax, long segundosUsados, Double nota, String retroalimentacion,
                                      String estudiante, List<PreguntaJuego> preguntas, boolean repeticionAutorizada,
                                      Integer aciertos, Integer errores, Integer sinResponder,
-                                     Long casoId, String desarrollo, String contexto, List<PersonajeIn> personajes) {}
+                                     Long casoId, String desarrollo, String contexto, List<PersonajeIn> personajes,
+                                     String sesionEstado, Long estudianteId) {}
     public record RespuestaIn(Long preguntaId, Long opcionId) {}
     public record TextoIn(String texto) {}
     public record PanelEstudiante(List<SesionVista> sesiones, List<Aviso> avisos, int sinLeer) {}
     public record FilaSeguimiento(Long participacionId, Long estudianteId, String estudiante, String email,
                                   String estado, Double nota, String retroalimentacion, boolean repeticionAutorizada) {}
 
-    public record SesionRealizada(Long id, String caso, String grupo, String inicio, String fin) {}
+    public record SesionRealizada(Long id, String caso, String grupo, String inicio, String fin, String codigo) {}
     public record IntentoConsultado(Long id, String estudiante, int numeroIntento, String estado) {}
     public record RespuestaVigente(String pregunta, String opcion, Boolean acertada, String explicacion, String fundamento) {}
     public record ParticipacionConsultada(Long id, String estudiante, int numeroIntento, String valoracionGeneral,

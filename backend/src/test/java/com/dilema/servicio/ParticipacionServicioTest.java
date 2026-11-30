@@ -101,15 +101,28 @@ class ParticipacionServicioTest {
     }
 
     @Test
-    @DisplayName("RF-25 con autorización puede repetir aunque la convocatoria ya haya cerrado")
-    void reintentoAutorizadoAunqueLaSesionHayaCerrado() {
+    @DisplayName("RF-25 con autorización puede repetir mientras la convocatoria sigue en curso, aunque ya pasó la tolerancia de ingreso")
+    void reintentoAutorizadoMientrasLaSesionSigueEnCurso() {
+        Participacion previa = enCurso();
+        previa.fin = Hora.ahora();
+        previa.autorizacion = new AutorizacionRepeticion();
+        sesion.inicioReal = Hora.ahora().minusMinutes(40);
+        sesion.toleranciaMin = 10;
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of(previa));
+        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
+        assertEquals("EN_CURSO", vista.estado());
+    }
+
+    @Test
+    @DisplayName("RF-25 el reintento no arranca si la convocatoria ya finalizó")
+    void reintentoRechazadoSiLaSesionFinalizo() {
         Participacion previa = enCurso();
         previa.fin = Hora.ahora();
         previa.autorizacion = new AutorizacionRepeticion();
         sesion.cierreReal = Hora.ahora();
         when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of(previa));
-        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
-        assertEquals("EN_CURSO", vista.estado());
+        assertEquals("Esta convocatoria ya finalizó.",
+                assertThrows(ReglaNegocio.class, () -> servicio.iniciar(estudiante, 4L)).getMessage());
     }
 
     @Test
@@ -160,12 +173,82 @@ class ParticipacionServicioTest {
 
         servicio.autorizarRepeticion(docente, 11L);
         assertNotNull(participacion.autorizacion);
-
-        assertThrows(ReglaNegocio.class, () -> servicio.autorizarRepeticion(docente, 11L));
+        servicio.autorizarRepeticion(docente, 11L);
         sesion.cierreReal = Hora.ahora();
         participacion.autorizacion = null;
-        servicio.autorizarRepeticion(docente, 11L);
-        assertNotNull(participacion.autorizacion);
+        assertEquals("Solo puedes autorizar otro intento mientras la convocatoria sigue en curso.",
+                assertThrows(ReglaNegocio.class, () -> servicio.autorizarRepeticion(docente, 11L)).getMessage());
+    }
+
+    @Test
+    @DisplayName("RF-25 el docente autoriza el intento aunque el estudiante no haya empezado, si la sesión sigue en curso")
+    void autorizarIntentoSinHaberIniciado() {
+        when(padron.convocados(sesion)).thenReturn(List.of(estudiante));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(padron.ingresoAutorizado(sesion, estudiante)).thenReturn(false);
+
+        servicio.autorizarIntento(docente, 4L, 2L);
+
+        verify(padron).marcarIngresoAutorizado(sesion, 2L);
+        sesion.cierreReal = Hora.ahora();
+        assertEquals("Solo puedes autorizar otro intento mientras la convocatoria sigue en curso.",
+                assertThrows(ReglaNegocio.class, () -> servicio.autorizarIntento(docente, 4L, 2L)).getMessage());
+    }
+
+    @Test
+    @DisplayName("RF-25 con cupo del docente puede entrar aunque ya pasó la tolerancia")
+    void iniciaConCupoAunqueIngresoTardio() {
+        sesion.inicioReal = Hora.ahora().minusMinutes(40);
+        sesion.toleranciaMin = 10;
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(padron.ingresoAutorizado(sesion, estudiante)).thenReturn(true);
+
+        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
+
+        assertEquals("EN_CURSO", vista.estado());
+        verify(padron).consumirIngresoAutorizado(sesion, estudiante);
+    }
+
+    @Test
+    @DisplayName("con cupo entra y sigue jugando aunque ya pasó el fin programado y la sesión sigue en curso")
+    void iniciaConCupoAunqueYaPasoElFinProgramado() {
+        sesion.fin = Hora.ahora().minusMinutes(5);
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(padron.ingresoAutorizado(sesion, estudiante)).thenReturn(true);
+
+        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
+
+        assertEquals("EN_CURSO", vista.estado());
+        verify(padron).consumirIngresoAutorizado(sesion, estudiante);
+    }
+
+    @Test
+    @DisplayName("el seguimiento deja sin iniciar si no se presentó y la convocatoria sigue en curso")
+    void seguimientoSinIniciarMientrasLaConvocatoriaSigueEnCurso() {
+        sesion.inicioReal = Hora.ahora().minusMinutes(40);
+        sesion.toleranciaMin = 10;
+        when(padron.convocados(sesion)).thenReturn(List.of(estudiante));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+
+        List<Contratos.FilaSeguimiento> filas = servicio.seguimiento(docente, 4L);
+        assertEquals("SIN_INICIAR", filas.get(0).estado());
+        assertNull(filas.get(0).nota());
+    }
+
+    @Test
+    @DisplayName("el docente autoriza a un ausente después del fin programado si la sesión sigue en curso")
+    void autorizaAusenteDespuesDelFinProgramado() {
+        sesion.fin = Hora.ahora().minusMinutes(5);
+        when(padron.convocados(sesion)).thenReturn(List.of(estudiante));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(padron.ingresoAutorizado(sesion, estudiante)).thenReturn(false);
+
+        servicio.autorizarIntento(docente, 4L, 2L);
+        verify(padron).marcarIngresoAutorizado(sesion, 2L);
+
+        when(padron.ingresoAutorizado(sesion, estudiante)).thenReturn(true);
+        servicio.autorizarIntento(docente, 4L, 2L);
+        verify(padron, org.mockito.Mockito.times(1)).marcarIngresoAutorizado(sesion, 2L);
     }
 
     @Test
@@ -195,7 +278,7 @@ class ParticipacionServicioTest {
     @Test
     @DisplayName("si la convocatoria ya cerró y no se presentó, el panel deja ausente en 0,0 para ver resultados")
     void panelAusenteCuandoCerroSinPresentarse() {
-        sesion.fin = Hora.ahora().minusMinutes(1);
+        sesion.cierreReal = Hora.ahora();
         when(sesiones.delEstudiante(2L)).thenReturn(List.of(sesion));
         when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
         when(bitacora.avisosDe(estudiante)).thenReturn(List.of());
@@ -206,6 +289,19 @@ class ParticipacionServicioTest {
         assertEquals(0.0, vista.nota());
         assertNotNull(vista.participacionId());
         verify(participaciones).save(any(Participacion.class));
+    }
+
+    @Test
+    @DisplayName("si la convocatoria sigue en curso, el panel no registra ausencia aunque ya no haya primer ingreso")
+    void panelNoAusentaMientrasSigueEnCurso() {
+        sesion.fin = Hora.ahora().minusMinutes(1);
+        when(sesiones.delEstudiante(2L)).thenReturn(List.of(sesion));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of());
+        when(bitacora.avisosDe(estudiante)).thenReturn(List.of());
+
+        Contratos.PanelEstudiante panel = servicio.panel(estudiante);
+        assertNull(panel.sesiones().get(0).participacionEstado());
+        verify(participaciones, org.mockito.Mockito.never()).save(any(Participacion.class));
     }
 
     @Test

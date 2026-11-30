@@ -4,9 +4,8 @@ import com.dilema.modelo.Usuario;
 import com.dilema.servicio.BitacoraServicio;
 
 /**
- * Observer (RF-27): el estudiante es el observador concreto — recibe la nota por
- * correo (NOTA_PUBLICADA) y la retroalimentación general dentro del sistema
- * (RETROALIMENTACION_AGREGADA), reutilizando BitacoraServicio.avisar(...).
+ * Observer (RF-27): el estudiante recibe por correo y en el sistema la nota
+ * publicada y la retroalimentación general del docente.
  */
 public class ObservadorEstudiante implements ObservadorNotificacion {
     private final Usuario estudiante;

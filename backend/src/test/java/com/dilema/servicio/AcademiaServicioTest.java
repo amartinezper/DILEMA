@@ -204,6 +204,20 @@ class AcademiaServicioTest {
     }
 
     @Test
+    @DisplayName("al iniciar una convocatoria ya codificada avisa por correo a los convocados")
+    void iniciarConCodigoExistenteAvisaALosConvocados() {
+        SesionCaso sesion = sesionAbierta();
+        sesion.inicioReal = null;
+        Usuario convocado = estudiante(2L, "ana@psicosim.edu");
+        when(sesiones.findById(4L)).thenReturn(Optional.of(sesion));
+        when(padron.convocados(sesion)).thenReturn(List.of(convocado));
+
+        servicio.iniciar(docente, 4L);
+
+        verify(notificador).sesionIniciada(convocado, sesion);
+    }
+
+    @Test
     @DisplayName("cierra automáticamente las sesiones vencidas")
     void cierraAutomaticamenteSesionesVencidas() {
         SesionCaso sesion = sesionAbierta();

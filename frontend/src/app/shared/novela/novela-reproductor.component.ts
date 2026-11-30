@@ -275,7 +275,7 @@ function visemaDe(letra: string, anterior: Visema | null): Visema | null {
                 @if (!avisoDeshacer()) {
                   <button type="button" (click)="confirmarDeshacer()">Deshacer última respuesta</button>
                 } @else {
-                  <p class="aviso-deshacer" role="status">Esto quita la respuesta de una pregunta anterior.</p>
+                  <p class="aviso-deshacer" role="status">Esto quita la respuesta de la pregunta anterior.</p>
                   <button type="button" class="confirmar-deshacer" (click)="aceptarDeshacer()">Sí, quitarla</button>
                   <button type="button" (click)="avisoDeshacer.set(false)">Cancelar</button>
                 }
@@ -720,7 +720,7 @@ export class NovelaReproductorComponent implements OnDestroy {
   readonly finEscena = signal<{ numero: number; ultima: boolean } | null>(null);
   /** Nota adhesiva "¡Anotado!" (unos segundos después de anotar). */
   readonly avisoAnotado = signal(false);
-  /** Aviso en la página al deshacer: quita la opción de una pregunta anterior (sin el diálogo del navegador). */
+  /** Aviso solo si deshacer va a quitar la respuesta de la pregunta anterior. */
   readonly avisoDeshacer = signal(false);
   private temporizadorAviso?: ReturnType<typeof setTimeout>;
   private readonly escena = viewChild(EscenaNovelaComponent);
@@ -1140,6 +1140,7 @@ export class NovelaReproductorComponent implements OnDestroy {
     if (!pasos.length) return;
     clearTimeout(this.autoAvance);
     this.finEscena.set(null);
+    this.avisoDeshacer.set(false);
     this.indice.set(Math.min(Math.max(0, i), pasos.length - 1));
     const p = this.paso()!;
     // Al salir del escenario cuya narración se volvió a ver, la próxima vez se vuelve a saltar.
@@ -1199,8 +1200,15 @@ export class NovelaReproductorComponent implements OnDestroy {
     this.elegir(i);
   }
 
-  /** Quitar la última respuesta también borra la opción de una pregunta anterior. */
+  /**
+   * Avisa solo si la última respuesta guardada es de otra pregunta.
+   * Si esta pregunta ya tiene opción, deshacerla no pide confirmación.
+   */
   confirmarDeshacer(): void {
+    if (this.elegida() != null) {
+      this.deshacer.emit();
+      return;
+    }
     this.avisoDeshacer.set(true);
   }
   aceptarDeshacer(): void {

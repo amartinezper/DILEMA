@@ -76,10 +76,12 @@ public class ParticipacionServicio {
         proxy.participar(estudiante);
         List<SesionCaso> propias = sesiones.delEstudiante(estudiante.id);
         List<Contratos.SesionVista> sesionesVista = propias.stream().map(sesion -> {
-            Participacion ultima = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
-                    .max(Comparator.comparing(p -> p.id)).orElse(null);
+            Participacion ultima = participacionVisible(
+                    participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
+                            .max(Comparator.comparing(p -> p.id)).orElse(null),
+                    sesion);
             if (ultima == null) ultima = registrarAusenciaSiCerro(estudiante, sesion);
-            return mapeador.sesion(sesion, ultima, vinculosDe(sesion.caso));
+            return mapeador.sesion(sesion, ultima, vinculosDe(sesion.caso), padron.ingresoAutorizado(sesion, estudiante));
         }).toList();
         for (SesionCaso sesion : propias) {
             bitacora.registrarUnaVez(estudiante, "sesion:" + sesion.id + ":asignado", "SISTEMA", "Caso asignado",
@@ -110,7 +112,7 @@ public class ParticipacionServicio {
         proxy.participar(estudiante);
         SesionCaso sesion = sesiones.findById(sesionId).orElseThrow(() -> new NoEncontrado("Sesión no encontrada."));
         if (!padron.esta(sesion, estudiante)) {
-            throw new AccesoDenegado("No estás autorizado en esta convocatoria.");
+            throw new AccesoDenegado("Este código pertenece a una convocatoria en la que no estás convocado.");
         }
         LocalDateTime ahora = Hora.ahora();
         List<Participacion> propias = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id);
@@ -119,11 +121,17 @@ public class ParticipacionServicio {
             if (cerrarSiVencio(enCurso, ahora)) return vista(enCurso, true);
             return vista(enCurso, false);
         }
-        Participacion previa = propias.stream().filter(Participacion::finalizada).max(Comparator.comparing(p -> p.id)).orElse(null);
+        Participacion previa = propias.stream().filter(p -> !p.enCurso()).max(Comparator.comparing(p -> p.id)).orElse(null);
+        boolean cupo = padron.ingresoAutorizado(sesion, estudiante);
+        if (previa != null && previa.finalizada() && previa.autorizacion == null && !cupo) {
+            puerta.puedeRepetir(previa);
+        }
         boolean reintento = previa != null && previa.autorizacion != null;
-        if (!reintento) puerta.sesionAbierta(sesion, ahora);
-        puerta.puedeRepetir(previa);
-        if (previa == null) puerta.ingresoTardio(sesion, ahora);
+        if (reintento || cupo) puerta.sesionEnCurso(sesion);
+        else {
+            puerta.sesionAbierta(sesion, ahora);
+            puerta.ingresoTardio(sesion, ahora);
+        }
         Participacion nueva = new Participacion();
         nueva.estudiante = estudiante;
         nueva.sesion = sesion;
@@ -131,6 +139,7 @@ public class ParticipacionServicio {
         nueva.numeroIntento = previa == null ? 1 : previa.numeroIntento + 1;
         nueva.inicio = ahora;
         participaciones.save(nueva);
+        if (cupo) padron.consumirIngresoAutorizado(sesion, estudiante);
         return vista(nueva, false);
     }
 
@@ -140,10 +149,12 @@ public class ParticipacionServicio {
         proxy.participar(estudiante);
         SesionCaso sesion = sesiones.findById(sesionId).orElseThrow(() -> new NoEncontrado("Sesión no encontrada."));
         if (!padron.esta(sesion, estudiante)) {
-            throw new AccesoDenegado("No estás autorizado en esta convocatoria.");
+            throw new AccesoDenegado("Este código pertenece a una convocatoria en la que no estás convocado.");
         }
-        Participacion ultima = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
-                .max(Comparator.comparing(p -> p.id)).orElse(null);
+        Participacion ultima = participacionVisible(
+                participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
+                        .max(Comparator.comparing(p -> p.id)).orElse(null),
+                sesion);
         if (ultima != null && ultima.enCurso()) {
             if (cerrarSiVencio(ultima, Hora.ahora())) return vista(ultima, true);
             return vista(ultima, false);
@@ -219,17 +230,17 @@ public class ParticipacionServicio {
         if (participacion.sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) {
             throw new ReglaNegocio("No se puede autorizar otro intento porque la sesión todavía no inicia.");
         }
+        if (participacion.sesion.estado() == Catalogo.EstadoSesion.FINALIZADO) {
+            throw new ReglaNegocio("Solo puedes autorizar otro intento mientras la convocatoria sigue en curso.");
+        }
         if (!participacion.finalizada()) throw new ReglaNegocio("Solo se autoriza repetir un intento ya terminado.");
         Participacion ultima = participaciones.findByEstudianteIdAndSesionId(participacion.estudiante.id, participacion.sesion.id)
                 .stream().max(Comparator.comparing(p -> p.id)).orElse(participacion);
         if (!ultima.id.equals(participacion.id)) {
             throw new ReglaNegocio("La autorización solo aplica al último intento de ese estudiante.");
         }
-        if (participacion.autorizacion != null) {
-            throw new ReglaNegocio("Ese intento ya tiene permiso para repetirse.");
-        }
+        if (participacion.autorizacion != null) return;
         AutorizacionRepeticion permiso = new AutorizacionRepeticion();
-        permiso.id = participacion.id;
         permiso.participacion = participacion;
         permiso.fechaAutorizacion = Hora.ahora();
         participacion.autorizacion = permiso;
@@ -237,6 +248,44 @@ public class ParticipacionServicio {
         if (notificador != null) notificador.repeticion(participacion.estudiante, participacion.sesion);
         bitacora.avisar(participacion.estudiante, "SISTEMA", "Repetición autorizada",
                 "El docente autorizó un nuevo intento de " + participacion.sesion.caso.nombre + ".");
+    }
+
+    /**
+     * RF-25: el docente autoriza el intento aunque el estudiante no haya empezado,
+     * siempre que la convocatoria siga en curso.
+     */
+    @Transactional
+    public void autorizarIntento(Usuario docente, Long sesionId, Long estudianteId) {
+        proxy.revisarGrupo(docente);
+        SesionCaso sesion = sesiones.findById(sesionId).orElseThrow(() -> new NoEncontrado("Sesión no encontrada."));
+        if (!sesion.grupo.esDirigidoPor(docente) || !sesion.caso.docente.id.equals(docente.id)) {
+            throw new AccesoDenegado("Solo el docente que creó el caso puede autorizar otro intento.");
+        }
+        if (sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) {
+            throw new ReglaNegocio("No se puede autorizar otro intento porque la sesión todavía no inicia.");
+        }
+        if (sesion.estado() == Catalogo.EstadoSesion.FINALIZADO) {
+            throw new ReglaNegocio("Solo puedes autorizar otro intento mientras la convocatoria sigue en curso.");
+        }
+        Usuario estudiante = padron.convocados(sesion).stream()
+                .filter(u -> u.id.equals(estudianteId)).findFirst()
+                .orElseThrow(() -> new ReglaNegocio("Ese estudiante no está convocado."));
+        List<Participacion> propias = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id);
+        if (propias.stream().anyMatch(Participacion::enCurso)) {
+            throw new ReglaNegocio("El estudiante todavía está en el caso. Espera a que termine para autorizar otro intento.");
+        }
+        Participacion ultima = propias.stream().max(Comparator.comparing(p -> p.id)).orElse(null);
+        if (ultima != null && ultima.finalizada()) {
+            if (ultima.autorizacion != null) return;
+            autorizarRepeticion(docente, ultima.id);
+            return;
+        }
+        if (ultima != null && ultima.autorizacion != null) return;
+        if (padron.ingresoAutorizado(sesion, estudiante)) return;
+        padron.marcarIngresoAutorizado(sesion, estudiante.id);
+        if (notificador != null) notificador.repeticion(estudiante, sesion);
+        bitacora.avisar(estudiante, "SISTEMA", "Repetición autorizada",
+                "El docente autorizó un intento de " + sesion.caso.nombre + ".");
     }
 
     @Transactional(readOnly = true)
@@ -249,27 +298,31 @@ public class ParticipacionServicio {
         IteradorCohorte iterador = new IteradorCohorte(citados == null ? List.of() : citados);
         while (iterador.hasNext()) {
             Usuario estudiante = iterador.next();
-            Participacion ultima = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
-                    .max(Comparator.comparing(p -> p.id)).orElse(null);
+            Participacion ultima = participacionVisible(
+                    participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id).stream()
+                            .max(Comparator.comparing(p -> p.id)).orElse(null),
+                    sesion);
+            boolean cupo = padron.ingresoAutorizado(sesion, estudiante);
             if (ultima == null) {
-                Double nota = sesion.estado() == Catalogo.EstadoSesion.FINALIZADO ? 0.0 : null;
+                boolean ausente = sesion.estado() == Catalogo.EstadoSesion.FINALIZADO;
+                Double nota = ausente ? 0.0 : null;
                 filas.add(new Contratos.FilaSeguimiento(null, estudiante.id, estudiante.nombre, estudiante.email,
-                        sesion.estado() == Catalogo.EstadoSesion.FINALIZADO ? "AUSENTE" : "SIN_INICIAR", nota, "", false));
+                        ausente ? "AUSENTE" : "SIN_INICIAR", nota, "", cupo));
             } else {
                 filas.add(new Contratos.FilaSeguimiento(ultima.id, estudiante.id, estudiante.nombre, estudiante.email,
-                        ultima.estadoNombre(), ultima.nota(), ultima.comentarioDocente(), ultima.autorizacion != null));
+                        ultima.estadoNombre(), ultima.nota(), ultima.comentarioDocente(),
+                        ultima.autorizacion != null || cupo));
             }
         }
         return filas;
     }
 
     /**
-     * Si la sesión ya empezó y el estudiante ya no puede entrar por primera vez, queda ausente en 0,0
-     * para que pueda ver resultados aunque no se haya presentado.
+     * La ausencia (0,0) solo se registra cuando la convocatoria ya está finalizada.
+     * Mientras sigue en curso, quien no ha entrado permanece sin iniciar.
      */
     private Participacion registrarAusenciaSiCerro(Usuario estudiante, SesionCaso sesion) {
-        if (sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) return null;
-        if (sesion.estado() != Catalogo.EstadoSesion.FINALIZADO && sesion.permiteIngreso(Hora.ahora())) return null;
+        if (sesion.estado() != Catalogo.EstadoSesion.FINALIZADO) return null;
         Participacion ausencia = new Participacion();
         ausencia.estudiante = estudiante;
         ausencia.sesion = sesion;
@@ -278,6 +331,13 @@ public class ParticipacionServicio {
         ausencia.fijarNota(new CalificacionParcial().calcularPuntaje(ausencia));
         participaciones.save(ausencia);
         return ausencia;
+    }
+
+    /** Un registro de ausencia adelantado no cuenta mientras la convocatoria no haya finalizado. */
+    private Participacion participacionVisible(Participacion ultima, SesionCaso sesion) {
+        if (ultima == null) return null;
+        if (ultima.ausente() && sesion.estado() != Catalogo.EstadoSesion.FINALIZADO) return null;
+        return ultima;
     }
 
     private boolean cerrarSiVencio(Participacion participacion, LocalDateTime ahora) {
@@ -357,7 +417,9 @@ public class ParticipacionServicio {
                 resumen == null ? null : resumen.aciertos(),
                 resumen == null ? null : resumen.errores(),
                 resumen == null ? null : resumen.sinResponder(),
-                caso.id, caso.desarrolloSituacional, caso.contexto, personajes);
+                caso.id, caso.desarrolloSituacional, caso.contexto, personajes,
+                participacion.sesion.estado().name(),
+                participacion.estudiante == null ? null : participacion.estudiante.id);
     }
 
     /** RF-14: delega en el Proxy de protección la decisión de revelar el resultado al estudiante. */

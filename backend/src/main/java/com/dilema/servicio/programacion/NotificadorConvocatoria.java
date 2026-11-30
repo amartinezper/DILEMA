@@ -28,12 +28,12 @@ public class NotificadorConvocatoria {
                 + "Caso: " + sesion.caso.nombre + "\n"
                 + (hayCodigo
                 ? "Código de autorización: " + sesion.codigo + "\n"
-                : "El código de autorización (DL-XXXX) se enviará cuando el docente inicie la convocatoria.\n")
+                : "El código de autorización se genera al crear la convocatoria.\n")
                 + "URL: " + urlApp + "/ingreso\n"
                 + "Inicio: " + sesion.inicio + "\n"
                 + "Fin: " + sesion.fin
                 + (sesion.lugar == null || sesion.lugar.isBlank() ? "" : "\nLugar: " + sesion.lugar);
-        bitacora.avisar(estudiante, "CORREO", "Convocatoria: " + sesion.caso.nombre, cuerpo);
+        avisarCorreoYSistema(estudiante, "Convocatoria: " + sesion.caso.nombre, cuerpo);
     }
 
     public void agregadoSinSesion(Usuario estudiante, Grupo grupo) {
@@ -59,7 +59,7 @@ public class NotificadorConvocatoria {
     }
 
     public void sesionIniciada(Usuario estudiante, SesionCaso sesion) {
-        bitacora.avisar(estudiante, "CORREO", "La sesión inició: " + sesion.caso.nombre,
+        avisarCorreoYSistema(estudiante, "La sesión inició: " + sesion.caso.nombre,
                 "El docente inició la convocatoria.\nCaso: " + sesion.caso.nombre
                         + "\nCódigo de autorización: " + sesion.codigo
                         + "\nURL: " + urlApp + "/ingreso");
@@ -71,11 +71,16 @@ public class NotificadorConvocatoria {
     }
 
     public void nota(Usuario estudiante, String caso, String puntaje) {
-        bitacora.avisar(estudiante, "CORREO", "Nota del caso", caso + ": " + puntaje + " / 5,0.");
+        avisarCorreoYSistema(estudiante, "Nota del caso", caso + ": " + puntaje + " / 5,0.");
     }
 
     public void feedback(Usuario estudiante, String comentario) {
-        bitacora.avisar(estudiante, "CORREO", "Feedback del docente", comentario);
+        avisarCorreoYSistema(estudiante, "Retroalimentación del docente", comentario);
+    }
+
+    private void avisarCorreoYSistema(Usuario estudiante, String titulo, String cuerpo) {
+        bitacora.avisar(estudiante, "CORREO", titulo, cuerpo);
+        bitacora.avisar(estudiante, "SISTEMA", titulo, cuerpo);
     }
 
     public void repeticion(Usuario estudiante, SesionCaso sesion) {

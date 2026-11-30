@@ -223,6 +223,11 @@ public class ApiControlador {
         participaciones.autorizarRepeticion(docente(request), id);
     }
 
+    @PostMapping("/docente/sesiones/{id}/estudiantes/{estudianteId}/repeticion")
+    void autorizarIntento(@PathVariable Long id, @PathVariable Long estudianteId, HttpServletRequest request) {
+        participaciones.autorizarIntento(docente(request), id, estudianteId);
+    }
+
     @GetMapping("/admin/usuarios")
     List<Contratos.UsuarioVista> usuarios(HttpServletRequest request) { return admin.usuarios(admin(request)); }
 

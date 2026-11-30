@@ -49,6 +49,16 @@ class SesionCasoTest {
         assertFalse(sesion.limiteDeIntentoAlcanzado(null, LocalDateTime.of(2026, 6, 2, 8, 10)));
     }
 
+    @Test
+    @DisplayName("un intento autorizado después del fin programado solo vence por el tiempo máximo")
+    void intentoAutorizadoTrasElFinSoloPorTiempoMaximo() {
+        SesionCaso sesion = sesion();
+        sesion.inicioReal = LocalDateTime.of(2026, 6, 2, 8, 0);
+        LocalDateTime inicioAutorizado = LocalDateTime.of(2026, 6, 2, 10, 5);
+        assertFalse(sesion.limiteDeIntentoAlcanzado(inicioAutorizado, LocalDateTime.of(2026, 6, 2, 10, 10)));
+        assertTrue(sesion.limiteDeIntentoAlcanzado(inicioAutorizado, LocalDateTime.of(2026, 6, 2, 10, 35)));
+    }
+
     private SesionCaso sesion() {
         SesionCaso sesion = new SesionCaso();
         sesion.inicio = LocalDateTime.of(2026, 6, 2, 8, 0);

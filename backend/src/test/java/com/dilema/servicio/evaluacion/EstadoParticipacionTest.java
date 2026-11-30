@@ -49,6 +49,7 @@ class EstadoParticipacionTest {
 
         assertEquals("Buen desempeño", finalizada.comentarioDocente());
         verify(bitacora).avisar(eq(estudiante), eq("SISTEMA"), eq("Retroalimentación del docente"), contains("Buen desempeño"));
+        verify(bitacora).avisar(eq(estudiante), eq("CORREO"), eq("Retroalimentación del docente"), contains("Buen desempeño"));
     }
 
     @Test

@@ -99,6 +99,11 @@ public class Mapeador {
      * escenarios para la novela del estudiante. Sin vínculos, las dos listas van vacías.
      */
     public Contratos.SesionVista sesion(SesionCaso s, Participacion participacion, List<EscenarioPersonaje> vinculos) {
+        return sesion(s, participacion, vinculos, false);
+    }
+
+    public Contratos.SesionVista sesion(SesionCaso s, Participacion participacion, List<EscenarioPersonaje> vinculos,
+                                        boolean ingresoAutorizado) {
         Integer progreso = null;
         if (participacion != null) {
             int total = s.caso.escenarios.stream().mapToInt(e -> e.preguntas.size()).sum();
@@ -115,7 +120,7 @@ public class Mapeador {
                 participacion == null ? null : participacion.estadoNombre(),
                 participacion == null ? null : participacion.nota(),
                 progreso,
-                participacion != null && participacion.autorizacion != null,
+                (participacion != null && participacion.autorizacion != null) || ingresoAutorizado,
                 s.ventanaAbierta(ahora),
                 s.permiteIngreso(ahora),
                 vinculos == null ? List.of() : personajes(s.caso, vinculos),

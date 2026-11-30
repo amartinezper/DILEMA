@@ -125,7 +125,7 @@ class SeguimientoTest {
     }
 
     @Test
-    @DisplayName("dos intentos son dos filas y quien no participó sale ausente en 0,0 aunque la sesión siga en curso")
+    @DisplayName("dos intentos son dos filas y quien no participó sale sin iniciar si la sesión sigue en curso")
     void reportePorIntentoYAusenciaEnCurso() {
         EscenarioSesion escenario = new EscenarioSesion();
         Participacion completo = intento(escenario, escenario.ana, 1, true);
@@ -159,8 +159,8 @@ class SeguimientoTest {
 
         LineaReporte ausencia = datos.lineas().get(2);
         assertEquals("Luis", ausencia.estudiante());
-        assertEquals(EstadoLinea.AUSENTE, ausencia.estado());
-        assertEquals(new BigDecimal("0.0"), ausencia.puntaje());
+        assertEquals(EstadoLinea.SIN_INICIAR, ausencia.estado());
+        assertEquals(BigDecimal.ZERO, ausencia.puntaje());
         assertEquals(0, ausencia.aciertos());
         assertEquals(NivelDesempeno.BAJO, ausencia.nivel());
         assertEquals("", ausencia.valoracionGeneral());
@@ -172,7 +172,7 @@ class SeguimientoTest {
         assertTrue(texto.contains(ExportadorCSV.ENCABEZADO));
         assertTrue(texto.contains("COMPLETA"));
         assertTrue(texto.contains("PARCIAL"));
-        assertTrue(texto.contains("AUSENTE"));
+        assertTrue(texto.contains("SIN_INICIAR"));
         assertEquals(4, texto.lines().count());
         assertTrue(new String(pdf, 0, 4, StandardCharsets.US_ASCII).startsWith("%PDF"));
         assertEquals('P', (char) xlsx[0]);

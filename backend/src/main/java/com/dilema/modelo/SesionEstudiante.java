@@ -15,6 +15,9 @@ public class SesionEstudiante {
     public Long estudianteId;
     @Column(name = "grupo_id", nullable = false)
     public Long grupoId;
+    /** RF-25: el docente abre el ingreso aunque el estudiante no haya empezado, si la sesión sigue en curso. */
+    @Column(name = "ingreso_autorizado", nullable = false, columnDefinition = "boolean default false")
+    public boolean ingresoAutorizado = false;
 
     public static class Clave implements Serializable {
         public Long sesionId;

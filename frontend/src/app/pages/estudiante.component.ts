@@ -212,6 +212,8 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                           <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar al caso <span aria-hidden="true">›</span></button>
                         } @else if (verResultados(sesion)) {
                           <button class="adm-enlace" type="button" (click)="abrirResultados(sesion)">Resultados <span aria-hidden="true">›</span></button>
+                        } @else {
+                          <span class="gris">Aún no inicia</span>
                         }
                       </td>
                     </tr>
@@ -394,10 +396,12 @@ export class PanelEstudianteComponent {
     }
     this.router.navigate(['/estudiante/sesion', sesion.id]);
   }
-  /** Entra si el intento sigue abierto, si aún no ha presentado (dentro de la tolerancia), o si hay reintento. */
+  /** Entra si el intento sigue abierto, si aún no ha presentado (dentro de la tolerancia), o si hay reintento con la convocatoria en curso. */
   puedeIngresar(sesion: Sesion) {
-    if (sesion.participacionEstado === 'EN_CURSO' || sesion.repeticionAutorizada) return true;
-    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO' && sesion.ingresoHabilitado === true;
+    if (sesion.participacionEstado === 'EN_CURSO') return true;
+    if (sesion.repeticionAutorizada) return sesion.estado === 'EN_CURSO';
+    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO'
+      && sesion.ingresoHabilitado !== false && sesion.ventanaAbierta !== false;
   }
   /** RF-22 / RF-23: primer ingreso cerrado por tolerancia o porque ya pasó el fin programado. */
   bloqueoIngreso(sesion: Sesion) {
@@ -588,21 +592,23 @@ export class PanelEstudianteComponent {
               <p>{{ plano(actual.desarrollo) }}</p>
             </article>
           }
-          <label class="ingreso-acepto">
-            <input type="checkbox" [(ngModel)]="acepto" />
-            <span>He leído y acepto las reglas de participación.</span>
-          </label>
+          @if (actual.participacionEstado !== 'EN_CURSO') {
+            <label class="ingreso-acepto">
+              <input type="checkbox" [(ngModel)]="acepto" />
+              <span>He leído y acepto las reglas de participación.</span>
+            </label>
+          }
           @if (error()) { <p class="error">{{ error() }}</p> }
           <div class="ingreso-acciones">
             <a class="btn-suave" routerLink="/estudiante">Volver al panel</a>
             @if (actual.estado === 'SIN_INICIAR') {
               <p class="sub">El docente todavía no inicia la sesión.</p>
-            } @else if (verResultados(actual) && !actual.repeticionAutorizada) {
+            } @else if (verResultados(actual) && !(actual.repeticionAutorizada && actual.estado === 'EN_CURSO')) {
               <button class="btn-oscuro" type="button" (click)="abrirResultados(actual)">Resultados</button>
             } @else if (bloqueoIngreso(actual)) {
               <p class="sub">{{ bloqueoIngreso(actual) }}</p>
-            } @else if (actual.estado === 'FINALIZADO' && !actual.repeticionAutorizada) {
-              <p class="sub">La sesión ya finalizó.</p>
+            } @else if (actual.estado === 'FINALIZADO') {
+              <p class="sub">Esta convocatoria ya finalizó.</p>
             } @else if (puedeIngresar(actual)) {
               <button class="btn-oscuro" type="button" [disabled]="actual.participacionEstado !== 'EN_CURSO' && !acepto" (click)="iniciar(actual)">Ingresar al caso</button>
             }
@@ -678,8 +684,10 @@ export class BriefingComponent {
     });
   }
   puedeIngresar(sesion: Sesion) {
-    if (sesion.participacionEstado === 'EN_CURSO' || sesion.repeticionAutorizada) return true;
-    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO' && sesion.ingresoHabilitado === true;
+    if (sesion.participacionEstado === 'EN_CURSO') return true;
+    if (sesion.repeticionAutorizada) return sesion.estado === 'EN_CURSO';
+    return !sesion.participacionEstado && sesion.estado === 'EN_CURSO'
+      && sesion.ingresoHabilitado !== false && sesion.ventanaAbierta !== false;
   }
   verResultados(sesion: Sesion) {
     if (sesion.participacionEstado === 'FINALIZADA' || sesion.participacionEstado === 'AUSENTE') return true;

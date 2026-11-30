@@ -51,7 +51,8 @@ public class SeguimientoServicio {
             String grupo = sesion.grupo == null ? "" : sesion.grupo.nombre;
             salida.add(new Contratos.SesionRealizada(sesion.id, caso, grupo,
                     sesion.inicio == null ? "" : sesion.inicio.toString(),
-                    sesion.fin == null ? "" : sesion.fin.toString()));
+                    sesion.fin == null ? "" : sesion.fin.toString(),
+                    sesion.codigo));
         }
         return salida;
     }
@@ -59,7 +60,9 @@ public class SeguimientoServicio {
     @Transactional(readOnly = true)
     public List<Contratos.IntentoConsultado> participaciones(Usuario docente, Long sesionId) {
         SesionCaso sesion = exigirSesion(docente, sesionId);
-        List<Participacion> recorridas = consulta.participacionesDe(participaciones.findBySesion_Id(sesion.id));
+        List<Participacion> deLaSesion = participaciones.findBySesion_Id(sesion.id);
+        if (deLaSesion == null || deLaSesion.isEmpty()) return List.of();
+        List<Participacion> recorridas = consulta.participacionesDe(deLaSesion);
         List<Contratos.IntentoConsultado> salida = new ArrayList<>();
         for (Participacion participacion : recorridas) {
             String estudiante = participacion.estudiante == null ? "" : participacion.estudiante.nombre;

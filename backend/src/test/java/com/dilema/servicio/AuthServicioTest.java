@@ -3,7 +3,9 @@ package com.dilema.servicio;
 import com.dilema.dto.Contratos;
 import com.dilema.modelo.Caso;
 import com.dilema.modelo.Catalogo;
+import com.dilema.modelo.Participacion;
 import com.dilema.modelo.SesionCaso;
+import com.dilema.modelo.SesionEstudiante;
 import com.dilema.modelo.Usuario;
 import com.dilema.repo.ParticipacionRepo;
 import com.dilema.repo.SesionEstudianteRepo;
@@ -133,12 +135,32 @@ class AuthServicioTest {
 
         ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
 
-        assertEquals("Este código pertenece a una convocatoria en la que no estás autorizado.", error.getMessage());
+        assertEquals("Este código pertenece a una convocatoria en la que no estás convocado.", error.getMessage());
         assertNull(estudiante.contrasena);
     }
 
     @Test
-    @DisplayName("un correo que no está convocado ve que no está autorizado, no que el estudiante no existe")
+    @DisplayName("un correo con .du.co entra si la cuenta de la convocatoria es .edu.co")
+    void correoConDominioMalEscrito() {
+        Usuario estudiante = estudiante();
+        estudiante.email = "smontoya_699@unihumboldt.edu.co";
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        when(sesiones.findByCodigoIgnoreCase("DL-CUGP")).thenReturn(Optional.of(sesion));
+        when(usuarios.findByEmailIgnoreCase("smontoya_699@unihumboldt.du.co")).thenReturn(Optional.empty());
+        when(usuarios.findByEmailIgnoreCase("smontoya_699@unihumboldt.edu.co")).thenReturn(Optional.of(estudiante));
+        when(autorizados.existsBySesionIdAndEstudianteId(sesion.id, estudiante.id)).thenReturn(true);
+        when(autorizados.findBySesionIdAndEstudianteId(sesion.id, estudiante.id)).thenReturn(Optional.empty());
+        when(participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id)).thenReturn(List.of());
+        Contratos.Ingreso pedido = new Contratos.Ingreso("smontoya_699@unihumboldt.du.co", null, "DL-CUGP", null);
+
+        AuthServicio.Resultado resultado = estudianteAuth().ingresar(pedido);
+
+        assertSame(estudiante, resultado.usuario());
+        assertSame(sesion, resultado.sesion());
+    }
+
+    @Test
+    @DisplayName("un correo que no está convocado ve el mismo aviso, exista o no la cuenta")
     void correoAjenoNoAutorizadoAunqueNoExista() {
         SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
         when(sesiones.findByCodigoIgnoreCase("DILEMA-2026")).thenReturn(Optional.of(sesion));
@@ -147,7 +169,21 @@ class AuthServicioTest {
 
         ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
 
-        assertEquals("Este código pertenece a una convocatoria en la que no estás autorizado.", error.getMessage());
+        assertEquals("Este código pertenece a una convocatoria en la que no estás convocado.", error.getMessage());
+    }
+
+    @Test
+    @DisplayName("si no está convocado, una convocatoria finalizada no dice que ya cerró")
+    void noConvocadoAunqueLaConvocatoriaHayaFinalizado() {
+        Usuario estudiante = estudiante();
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        sesion.cierreReal = Hora.ahora();
+        prepararEstudiante(estudiante, sesion, false);
+        Contratos.Ingreso pedido = ingresoEstudiante();
+
+        ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
+
+        assertEquals("Este código pertenece a una convocatoria en la que no estás convocado.", error.getMessage());
     }
 
     @Test
@@ -162,6 +198,41 @@ class AuthServicioTest {
         ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(pedido));
 
         assertEquals("Esta convocatoria ya finalizó.", error.getMessage());
+    }
+
+    @Test
+    @DisplayName("un convocado que ya presentó tampoco entra si la convocatoria finalizó")
+    void convocadoConIntentoCerradoNoEntraSiFinalizo() {
+        Usuario estudiante = estudiante();
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        sesion.cierreReal = Hora.ahora();
+        prepararEstudiante(estudiante, sesion, true);
+        Participacion hecha = new Participacion();
+        hecha.inicio = Hora.ahora().minusHours(1);
+        hecha.fin = Hora.ahora().minusMinutes(5);
+        when(participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id)).thenReturn(List.of(hecha));
+
+        ReglaNegocio error = assertThrows(ReglaNegocio.class, () -> estudianteAuth().ingresar(ingresoEstudiante()));
+
+        assertEquals("Esta convocatoria ya finalizó.", error.getMessage());
+    }
+
+    @Test
+    @DisplayName("con cupo del docente entra aunque ya pasó la tolerancia, si la sesión sigue en curso")
+    void cupoDocenteSaltaTolerancia() {
+        Usuario estudiante = estudiante();
+        SesionCaso sesion = sesion(Catalogo.EstadoCaso.PUBLICADO, true);
+        sesion.inicioReal = Hora.ahora().minusMinutes(40);
+        sesion.toleranciaMin = 10;
+        prepararEstudiante(estudiante, sesion, true);
+        SesionEstudiante fila = new SesionEstudiante();
+        fila.ingresoAutorizado = true;
+        when(autorizados.findBySesionIdAndEstudianteId(sesion.id, estudiante.id)).thenReturn(Optional.of(fila));
+
+        AuthServicio.Resultado resultado = estudianteAuth().ingresar(ingresoEstudiante());
+
+        assertSame(estudiante, resultado.usuario());
+        assertSame(sesion, resultado.sesion());
     }
 
     @Test
@@ -190,6 +261,7 @@ class AuthServicioTest {
         when(usuarios.findByEmailIgnoreCase("estudiante@psicosim.edu")).thenReturn(Optional.of(estudiante));
         when(sesiones.findByCodigoIgnoreCase("DILEMA-2026")).thenReturn(Optional.of(sesion));
         when(autorizados.existsBySesionIdAndEstudianteId(sesion.id, estudiante.id)).thenReturn(autorizado);
+        when(autorizados.findBySesionIdAndEstudianteId(sesion.id, estudiante.id)).thenReturn(Optional.empty());
         when(participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id)).thenReturn(List.of());
     }
 

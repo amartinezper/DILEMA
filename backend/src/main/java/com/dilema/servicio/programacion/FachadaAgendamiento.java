@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
 /**
  * Facade (RF-04) + Chain (RF-18) + Factory Method (RF-20) + Observer (RF-21).
  * El docente agenda en una sola operación; la cadena valida.
- * El código DL-XXXX se emite al iniciar la convocatoria, no al crearla.
+ * El código DL-XXXX se emite al agendar para que el correo de convocatoria lo lleve.
  */
 @Component
 public class FachadaAgendamiento {
@@ -34,6 +34,7 @@ public class FachadaAgendamiento {
     private final BitacoraServicio bitacora;
     private final Mapeador mapeador;
     private final CadenaAgendamiento cadena = new CadenaAgendamiento();
+    private final FabricaCodigo fabricaCodigo = new FabricaCodigoAlfanumerico();
 
     public FachadaAgendamiento(CasoRepo casos, GrupoRepo grupos, SesionRepo sesiones, PadronConvocatoria padron,
                                NotificadorConvocatoria notificador, BitacoraServicio bitacora, Mapeador mapeador) {
@@ -62,6 +63,7 @@ public class FachadaAgendamiento {
         sesion.toleranciaMin = entrada.toleranciaMin();
         sesion.lugar = entrada.lugar() == null ? "" : entrada.lugar().trim();
         sesion.mensaje = entrada.mensaje();
+        sesion.codigo = fabricaCodigo.emitir(valor -> sesiones.findByCodigoIgnoreCase(valor).isPresent());
         sesiones.save(sesion);
         for (Usuario estudiante : grupo.estudiantes) {
             padron.incluir(sesion, estudiante);
@@ -92,6 +94,9 @@ public class FachadaAgendamiento {
         sesion.toleranciaMin = entrada.toleranciaMin();
         sesion.lugar = entrada.lugar() == null ? "" : entrada.lugar().trim();
         sesion.mensaje = entrada.mensaje();
+        if (sesion.codigo == null || sesion.codigo.isBlank()) {
+            sesion.codigo = fabricaCodigo.emitir(valor -> sesiones.findByCodigoIgnoreCase(valor).isPresent());
+        }
         if (!anterior.id.equals(grupo.id)) {
             for (Usuario estudiante : anterior.estudiantes) padron.excluir(sesion, estudiante);
             for (Usuario estudiante : grupo.estudiantes) {
