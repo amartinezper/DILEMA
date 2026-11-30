@@ -12,8 +12,6 @@ import com.dilema.repo.UsuarioRepo;
 import com.dilema.servicio.programacion.CierrePorDocente;
 import com.dilema.servicio.programacion.CierrePorFecha;
 import com.dilema.servicio.programacion.EstadosDeSesion;
-import com.dilema.servicio.programacion.FabricaCodigo;
-import com.dilema.servicio.programacion.FabricaCodigoAlfanumerico;
 import com.dilema.servicio.programacion.FachadaAgendamiento;
 import com.dilema.servicio.programacion.NotificadorConvocatoria;
 import com.dilema.servicio.programacion.PadronConvocatoria;
@@ -41,7 +39,6 @@ public class AcademiaServicio {
     private final NotificadorConvocatoria notificador;
     private final PadronConvocatoria padron;
     private final FachadaAgendamiento fachada;
-    private final FabricaCodigo fabricaCodigo = new FabricaCodigoAlfanumerico();
 
     public AcademiaServicio(GrupoRepo grupos, SesionRepo sesiones, UsuarioRepo usuarios,
                             ParticipacionRepo participaciones, ParticipacionServicio participacionServicio,
@@ -196,9 +193,6 @@ public class AcademiaServicio {
     public Contratos.SesionVista iniciar(Usuario docente, Long id) {
         proxy.revisarGrupo(docente);
         SesionCaso sesion = propia(docente, id);
-        if (sesion.codigo == null || sesion.codigo.isBlank()) {
-            sesion.codigo = fabricaCodigo.emitir(valor -> sesiones.findByCodigoIgnoreCase(valor).isPresent());
-        }
         EstadosDeSesion.de(sesion).iniciar(sesion);
         avisarConvocados(sesion, true);
         bitacora.auditar(docente, "INICIAR_SESION", sesion.codigo);

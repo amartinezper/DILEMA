@@ -209,7 +209,7 @@ class NotificacionObserverTest {
                 .sorted(Comparator.comparing((Notificacion n) -> n.fecha).reversed()).toList());
         when(repo.findByUsuarioIdAndReferencia(any(), any())).thenAnswer(inv -> guardadas.stream()
                 .filter(n -> n.usuario.id.equals(inv.getArgument(0)) && inv.getArgument(1).equals(n.referencia))
-                .toList());
+                .findFirst());
         return repo;
     }
 

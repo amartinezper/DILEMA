@@ -73,11 +73,6 @@ public class ApiControlador {
         return participaciones.iniciar(FiltroToken.actual(request), id);
     }
 
-    @GetMapping("/estudiante/sesiones/{id}/resultado")
-    Contratos.ParticipacionVista resultadoSesion(@PathVariable Long id, HttpServletRequest request) {
-        return participaciones.resultado(FiltroToken.actual(request), id);
-    }
-
     @GetMapping("/participaciones/{id}")
     Contratos.ParticipacionVista ver(@PathVariable Long id, HttpServletRequest request) {
         return participaciones.ver(FiltroToken.actual(request), id);
@@ -221,11 +216,6 @@ public class ApiControlador {
     @PostMapping("/docente/participaciones/{id}/repeticion")
     void repeticion(@PathVariable Long id, HttpServletRequest request) {
         participaciones.autorizarRepeticion(docente(request), id);
-    }
-
-    @PostMapping("/docente/sesiones/{id}/estudiantes/{estudianteId}/repeticion")
-    void autorizarIntento(@PathVariable Long id, @PathVariable Long estudianteId, HttpServletRequest request) {
-        participaciones.autorizarIntento(docente(request), id, estudianteId);
     }
 
     @GetMapping("/admin/usuarios")

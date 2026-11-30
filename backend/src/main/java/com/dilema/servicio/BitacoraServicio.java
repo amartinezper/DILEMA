@@ -67,7 +67,7 @@ public class BitacoraServicio {
     public void registrarUnaVez(Usuario destinatario, String referencia, String canal, String titulo,
                                 String cuerpo, LocalDateTime fecha) {
         if (notificaciones == null || destinatario == null) return;
-        if (!notificaciones.findByUsuarioIdAndReferencia(destinatario.id, referencia).isEmpty()) return;
+        if (notificaciones.findByUsuarioIdAndReferencia(destinatario.id, referencia).isPresent()) return;
         guardar(destinatario, canal, titulo, cuerpo, fecha, referencia);
         if ("CORREO".equals(canal)) enviar(destinatario, titulo, cuerpo);
     }

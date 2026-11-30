@@ -39,7 +39,6 @@ class NotificadorConvocatoriaTest {
 
         ArgumentCaptor<String> cuerpo = ArgumentCaptor.forClass(String.class);
         verify(bitacora).avisar(eq(estudiante), eq("CORREO"), eq("Convocatoria: Crisis en urgencias"), cuerpo.capture());
-        verify(bitacora).avisar(eq(estudiante), eq("SISTEMA"), eq("Convocatoria: Crisis en urgencias"), cuerpo.getValue());
         assertTrue(cuerpo.getValue().contains("DL-AB12"));
         assertTrue(cuerpo.getValue().contains("http://localhost:4200/ingreso"));
         assertTrue(cuerpo.getValue().contains("Llega 10 minutos antes."));
@@ -82,8 +81,6 @@ class NotificadorConvocatoriaTest {
         notificador.sesionCerrada(estudiante, sesion);
 
         verify(bitacora).avisar(eq(estudiante), eq("CORREO"), eq("La sesión inició: Crisis en urgencias"),
-                org.mockito.ArgumentMatchers.contains("DL-AB12"));
-        verify(bitacora).avisar(eq(estudiante), eq("SISTEMA"), eq("La sesión inició: Crisis en urgencias"),
                 org.mockito.ArgumentMatchers.contains("DL-AB12"));
         verify(bitacora).avisar(eq(estudiante), eq("CORREO"), eq("La sesión finalizó: Crisis en urgencias"),
                 org.mockito.ArgumentMatchers.contains("ya cerró"));

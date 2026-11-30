@@ -15,9 +15,6 @@ public final class RelojParticipacion {
 
     public static LocalDateTime finPorLimite(Participacion participacion, LocalDateTime ahora) {
         LocalDateTime porTiempo = participacion.inicio.plusMinutes(participacion.sesion.tiempoMaxMin);
-        if (participacion.sesion.intentoAutorizadoTrasElFin(participacion.inicio)) {
-            return ahora.isBefore(porTiempo) ? ahora : porTiempo;
-        }
         LocalDateTime porVentana = participacion.sesion.fin;
         LocalDateTime limite = porTiempo;
         if (porVentana != null && porVentana.isBefore(limite)) limite = porVentana;

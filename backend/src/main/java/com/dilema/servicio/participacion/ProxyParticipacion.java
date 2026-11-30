@@ -11,19 +11,14 @@ import java.time.LocalDateTime;
 /** Proxy de protección (RF-22, RF-23 y RF-25). */
 public class ProxyParticipacion {
     public void sesionAbierta(SesionCaso sesion, LocalDateTime ahora) {
-        sesionEnCurso(sesion);
-        if (!sesion.ventanaAbierta(ahora)) {
-            throw new ReglaNegocio("Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.");
-        }
-    }
-
-    /** RF-25: el reintento solo cabe mientras el docente no haya cerrado la convocatoria. */
-    public void sesionEnCurso(SesionCaso sesion) {
         if (sesion.estado() == Catalogo.EstadoSesion.FINALIZADO) {
-            throw new ReglaNegocio("Esta convocatoria ya finalizó.");
+            throw new ReglaNegocio("Esta sesión ya finalizó, así que ya no puedes participar.");
         }
         if (!EstadosDeSesion.de(sesion).permiteParticipar()) {
             throw new ReglaNegocio("La sesión todavía no está en curso.");
+        }
+        if (!sesion.ventanaAbierta(ahora)) {
+            throw new ReglaNegocio("Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.");
         }
     }
 

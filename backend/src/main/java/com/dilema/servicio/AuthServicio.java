@@ -109,29 +109,23 @@ public class AuthServicio {
     class AutenticacionEstudiante implements Autenticacion {
         @Override
         public Resultado ingresar(Contratos.Ingreso pedido) {
+            Usuario usuario = usuarios.findByEmailIgnoreCase(nulo(pedido.email()))
+                    .filter(u -> u.activo && u.rol == Catalogo.Rol.ESTUDIANTE)
+                    .orElseThrow(() -> new ReglaNegocio("No hay un estudiante activo con ese correo institucional."));
             SesionCaso sesion = sesiones.findByCodigoIgnoreCase(nulo(pedido.codigoAutorizacion()))
                     .orElseThrow(() -> new ReglaNegocio("El código de autorización no corresponde a una convocatoria."));
-            Usuario usuario = estudianteDeLaConvocatoria(nulo(pedido.email()).toLowerCase(), sesion);
-            if (usuario == null || !autorizados.existsBySesionIdAndEstudianteId(sesion.id, usuario.id)) {
-                throw new ReglaNegocio("Este código pertenece a una convocatoria en la que no estás convocado.");
-            }
             if (sesion.caso.estado != Catalogo.EstadoCaso.PUBLICADO) {
                 throw new ReglaNegocio("El caso de esta convocatoria no está publicado.");
+            }
+            if (!autorizados.existsBySesionIdAndEstudianteId(sesion.id, usuario.id)) {
+                throw new ReglaNegocio("Este código pertenece a una convocatoria en la que no estás autorizado.");
             }
             if (sesion.estado() == Catalogo.EstadoSesion.SIN_INICIAR) {
                 throw new ReglaNegocio("La sesión todavía no ha sido iniciada por el docente.");
             }
-            var propias = participaciones.findByEstudianteIdAndSesionId(usuario.id, sesion.id);
-            boolean yaParticipa = !propias.isEmpty();
-            boolean cupo = autorizados.findBySesionIdAndEstudianteId(sesion.id, usuario.id)
-                    .map(fila -> fila.ingresoAutorizado).orElse(false);
-            if (sesion.estado() == Catalogo.EstadoSesion.FINALIZADO) {
-                boolean sigueAdentro = propias.stream().anyMatch(p -> p.enCurso());
-                if (sigueAdentro) return new Resultado(usuario, sesion);
-                throw new ReglaNegocio("Esta convocatoria ya finalizó.");
-            }
+            boolean yaParticipa = !participaciones.findByEstudianteIdAndSesionId(usuario.id, sesion.id).isEmpty();
             LocalDateTime ahora = Hora.ahora();
-            if (sesion.estado() == Catalogo.EstadoSesion.EN_CURSO && !yaParticipa && !cupo) {
+            if (sesion.estado() == Catalogo.EstadoSesion.EN_CURSO && !yaParticipa) {
                 if (!sesion.ventanaAbierta(ahora)) {
                     throw new ReglaNegocio("Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.");
                 }
@@ -178,43 +172,6 @@ public class AuthServicio {
             case "ADMIN", "ADMINISTRADOR" -> "ADMIN";
             default -> rol.trim().toUpperCase();
         };
-    }
-
-    /**
-     * Busca al estudiante por el correo escrito. Si no coincide al pie de la letra,
-     * acepta un dominio mal escrito (p. ej. .du.co en vez de .edu.co) cuando en esa
-     * convocatoria hay una sola cuenta con la misma parte local.
-     */
-    private Usuario estudianteDeLaConvocatoria(String email, SesionCaso sesion) {
-        Usuario exacto = usuarios.findByEmailIgnoreCase(email)
-                .filter(AuthServicio::estudianteActivo).orElse(null);
-        if (exacto != null) return exacto;
-        String corregido = email.replace(".du.co", ".edu.co");
-        if (!corregido.equals(email)) {
-            Usuario porDominio = usuarios.findByEmailIgnoreCase(corregido)
-                    .filter(AuthServicio::estudianteActivo).orElse(null);
-            if (porDominio != null) return porDominio;
-        }
-        if (sesion == null || sesion.id == null) return null;
-        String local = parteLocal(email);
-        if (local.isBlank()) return null;
-        var ids = autorizados.findBySesionId(sesion.id).stream().map(fila -> fila.estudianteId).toList();
-        if (ids.isEmpty()) return null;
-        var coincidencias = usuarios.findAllById(ids).stream()
-                .filter(AuthServicio::estudianteActivo)
-                .filter(u -> parteLocal(u.email).equalsIgnoreCase(local))
-                .toList();
-        return coincidencias.size() == 1 ? coincidencias.get(0) : null;
-    }
-
-    private static boolean estudianteActivo(Usuario usuario) {
-        return usuario != null && usuario.activo && usuario.rol == Catalogo.Rol.ESTUDIANTE;
-    }
-
-    private static String parteLocal(String email) {
-        if (email == null) return "";
-        int arroba = email.indexOf('@');
-        return arroba <= 0 ? email : email.substring(0, arroba);
     }
 
     private static String nulo(String valor) {

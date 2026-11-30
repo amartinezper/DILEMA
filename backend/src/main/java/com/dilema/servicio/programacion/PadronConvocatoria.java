@@ -5,7 +5,6 @@ import com.dilema.modelo.SesionEstudiante;
 import com.dilema.modelo.Usuario;
 import com.dilema.repo.SesionEstudianteRepo;
 import com.dilema.repo.UsuarioRepo;
-import com.dilema.servicio.AccesoDenegado;
 import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
@@ -53,26 +52,5 @@ public class PadronConvocatoria {
 
     public boolean esta(SesionCaso sesion, Usuario estudiante) {
         return autorizados.existsBySesionIdAndEstudianteId(sesion.id, estudiante.id);
-    }
-
-    public boolean ingresoAutorizado(SesionCaso sesion, Usuario estudiante) {
-        if (sesion == null || estudiante == null || sesion.id == null || estudiante.id == null) return false;
-        return autorizados.findBySesionIdAndEstudianteId(sesion.id, estudiante.id)
-                .map(fila -> fila.ingresoAutorizado).orElse(false);
-    }
-
-    public void marcarIngresoAutorizado(SesionCaso sesion, Long estudianteId) {
-        SesionEstudiante fila = autorizados.findBySesionIdAndEstudianteId(sesion.id, estudianteId)
-                .orElseThrow(() -> new AccesoDenegado("Ese estudiante no está convocado."));
-        fila.ingresoAutorizado = true;
-        autorizados.save(fila);
-    }
-
-    public void consumirIngresoAutorizado(SesionCaso sesion, Usuario estudiante) {
-        autorizados.findBySesionIdAndEstudianteId(sesion.id, estudiante.id).ifPresent(fila -> {
-            if (!fila.ingresoAutorizado) return;
-            fila.ingresoAutorizado = false;
-            autorizados.save(fila);
-        });
     }
 }

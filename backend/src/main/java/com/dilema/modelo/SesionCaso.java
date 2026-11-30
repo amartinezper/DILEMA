@@ -26,7 +26,7 @@ public class SesionCaso {
     public String lugar;
     @Column(name = "mensaje_personalizado", columnDefinition = "text")
     public String mensaje;
-    @Column(name = "codigo_autorizacion", unique = true, length = 20)
+    @Column(name = "codigo_autorizacion", nullable = false, unique = true, length = 20)
     public String codigo;
     @Column(name = "inicio_real")
     public LocalDateTime inicioReal;
@@ -59,16 +59,6 @@ public class SesionCaso {
         if (inicioIntento == null) return false;
         long usados = java.time.Duration.between(inicioIntento, ahora).getSeconds();
         if (usados >= (long) tiempoMaxMin * 60L) return true;
-        if (intentoAutorizadoTrasElFin(inicioIntento)) return false;
         return fin != null && !ahora.isBefore(fin);
-    }
-
-    /**
-     * Tras el fin programado la sesión sigue EN_CURSO un día. Un intento que el docente
-     * autorizó en esa franja solo se cierra por el tiempo máximo, no por la hora de fin.
-     */
-    public boolean intentoAutorizadoTrasElFin(LocalDateTime inicioIntento) {
-        if (estado() != Catalogo.EstadoSesion.EN_CURSO || inicioIntento == null || fin == null) return false;
-        return !inicioIntento.isBefore(fin);
     }
 }

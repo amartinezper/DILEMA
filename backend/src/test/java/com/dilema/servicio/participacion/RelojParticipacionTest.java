@@ -35,16 +35,6 @@ class RelojParticipacionTest {
                 RelojParticipacion.finPorLimite(participacion, LocalDateTime.of(2026, 6, 2, 9, 12)));
     }
 
-    @Test
-    @DisplayName("el intento autorizado tras el fin programado dura el tiempo máximo")
-    void intentoAutorizadoTrasElFinUsaTiempoMaximo() {
-        Participacion participacion = intento(LocalDateTime.of(2026, 6, 2, 11, 5), 40,
-                LocalDateTime.of(2026, 6, 2, 11, 0));
-        assertFalse(RelojParticipacion.debeCerrar(participacion, LocalDateTime.of(2026, 6, 2, 11, 10)));
-        assertEquals(LocalDateTime.of(2026, 6, 2, 11, 10),
-                RelojParticipacion.finPorLimite(participacion, LocalDateTime.of(2026, 6, 2, 11, 10)));
-    }
-
     private Participacion intento(LocalDateTime inicio, int minutos, LocalDateTime finSesion) {
         SesionCaso sesion = new SesionCaso();
         sesion.tiempoMaxMin = minutos;

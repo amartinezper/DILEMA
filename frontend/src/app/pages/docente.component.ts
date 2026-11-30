@@ -2569,7 +2569,7 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
                 @for (sesion of paginaSesiones(); track sesion.id) {
                   @let cuando = fecha(sesion.inicio).split(' · ');
                   <tr>
-                    <td class="pg-td-caso"><span class="pg-caso" [title]="sesion.caso">{{ sesion.caso }}</span><span class="pg-codigo">{{ sesion.codigo || '—' }}</span></td>
+                    <td class="pg-td-caso"><span class="pg-caso" [title]="sesion.caso">{{ sesion.caso }}</span><span class="pg-codigo">{{ sesion.codigo }}</span></td>
                     <td class="pg-td-grupo"><span [title]="sesion.grupo">{{ sesion.grupo }}</span></td>
                     <td class="pg-td-inicio"><span class="pg-dia">{{ cuando[0] }}</span><span class="pg-hora">{{ cuando[1] }}</span></td>
                     <td class="pg-td-estado"><span class="pg-estado" [attr.data-estado]="sesion.estado"><i aria-hidden="true"></i>{{ etiquetaEstadoSesion(sesion.estado) }}</span></td>
@@ -2579,9 +2579,9 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
                           <button class="pg-principal" type="button" (click)="accion(sesion.id, 'iniciar')"
                             [attr.aria-label]="'Iniciar la sesión ' + sesion.codigo">Iniciar</button>
                         } @else if (sesion.estado === 'EN_CURSO') {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Bitácora de la sesión ' + (sesion.codigo || sesion.caso)">Bitácora <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Bitácora de la sesión ' + sesion.codigo">Bitácora <span aria-hidden="true">›</span></a>
                         } @else {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Reportes de la sesión ' + (sesion.codigo || sesion.caso)">Ver reportes <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Reportes de la sesión ' + sesion.codigo">Ver reportes <span aria-hidden="true">›</span></a>
                         }
                         @if (sesion.estado === 'FINALIZADO') {
                           <span class="pg-mas-vacio" aria-hidden="true"></span>
@@ -2811,7 +2811,7 @@ export class ProgramarComponent {
     const estado = this.filtroEstado();
     const q = (this.busqueda() + ' ' + this.filtro.texto()).trim().toLowerCase();
     return this.sesiones().filter((s) => (estado === 'TODAS' || s.estado === estado)
-      && (!q || q.split(/\s+/).every((t) => s.caso.toLowerCase().includes(t) || (s.codigo ?? '').toLowerCase().includes(t) || s.grupo.toLowerCase().includes(t))));
+      && (!q || q.split(/\s+/).every((t) => s.caso.toLowerCase().includes(t) || s.codigo.toLowerCase().includes(t) || s.grupo.toLowerCase().includes(t))));
   });
   readonly porPagina = 7;
   readonly paginaSesiones = computed(() => paginar(this.sesionesFiltradas(), this.pagina(), this.porPagina));
@@ -2972,7 +2972,7 @@ export class ProgramarComponent {
     this.tolerancia = sesion.toleranciaMin;
     this.lugar = sesion.lugar || '';
     this.mensaje = sesion.mensaje || '';
-    this.ok.set('Estás editando la convocatoria' + (sesion.codigo ? ' ' + sesion.codigo : '') + '.');
+    this.ok.set('Estás editando la convocatoria ' + sesion.codigo + '.');
     this.error.set('');
   }
   guardarEdicion() {
@@ -3030,7 +3030,7 @@ export class ProgramarComponent {
             <span class="rp-caso-etiqueta">Caso</span>
             <select class="rp-caso-select" [(ngModel)]="sesionId" (ngModelChange)="ver($event)" aria-label="Convocatoria">
               @for (sesion of sesionesVista(); track sesion.id) {
-                <option [ngValue]="sesion.id">{{ etiquetaConvocatoria(sesion) }}</option>
+                <option [ngValue]="sesion.id">{{ sesion.caso }} · {{ sesion.grupo }}</option>
               }
             </select>
             <svg class="rp-caso-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -3058,7 +3058,6 @@ export class ProgramarComponent {
           </div>
         </div>
         @if (aviso()) { <p class="error">{{ aviso() }}</p> }
-        @if (ok()) { <p class="ok">{{ ok() }}</p> }
 
         <section class="rp-resumen" aria-label="Resumen del grupo">
           <article class="rp-cifra">
@@ -3127,19 +3126,21 @@ export class ProgramarComponent {
                     </td>
                     <td class="rp-td-consulta">
                       <div class="rp-consulta">
-                        @if (fila.repeticionAutorizada) { <span class="rp-tenue">Intento autorizado</span> }
+                        @if (fila.repeticionAutorizada) { <span class="rp-tenue">Repetición autorizada</span> }
                         @if (intentosDe(fila); as lista) {
-                          @if (lista.length > 1) {
-                            <select class="rp-intento" (change)="abrirIntento($event)" [attr.aria-label]="'Otros intentos de ' + fila.estudiante">
-                              <option value="" selected disabled>{{ lista.length }} intentos</option>
-                              @for (intento of lista; track intento.id) {
-                                <option [value]="intento.id">Intento {{ intento.numeroIntento }} · {{ etiquetaFila(intento.estado) }}</option>
-                              }
-                            </select>
-                          }
-                          @if (idUltimoIntento(fila); as idIntento) {
-                            <a class="rp-enlace" [routerLink]="['/docente/seguimiento', idIntento]">Último intento <span aria-hidden="true">›</span></a>
-                          } @else if (!fila.repeticionAutorizada) {
+                          @if (lista.length) {
+                            @if (lista.length > 1) {
+                              <select class="rp-intento" (change)="abrirIntento($event)" [attr.aria-label]="'Otros intentos de ' + fila.estudiante">
+                                <option value="" selected disabled>{{ lista.length }} intentos</option>
+                                @for (intento of lista; track intento.id) {
+                                  <option [value]="intento.id">Intento {{ intento.numeroIntento }} · {{ etiquetaFila(intento.estado) }}</option>
+                                }
+                              </select>
+                            }
+                            <a class="rp-enlace" [routerLink]="['/docente/seguimiento', lista[lista.length - 1].id]">Último intento <span aria-hidden="true">›</span></a>
+                          } @else if (fila.participacionId) {
+                            <a class="rp-enlace" [routerLink]="['/docente/seguimiento', fila.participacionId]">Ver respuestas <span aria-hidden="true">›</span></a>
+                          } @else {
                             <span class="rp-tenue">Sin intentos</span>
                           }
                         }
@@ -3162,7 +3163,7 @@ export class ProgramarComponent {
 
     /* Barra de filtros en una línea. */
     .rp-barra { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .rp-caso { position: relative; flex: 1 1 560px; min-width: 0; height: 42px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+    .rp-caso { position: relative; flex: 0 1 460px; min-width: 0; height: 42px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
       padding: 0 12px 0 14px; background: #fff; border: 1px solid #e1e9f6; border-radius: 12px; }
     .rp-caso:focus-within { border-color: #1f5cf0; box-shadow: 0 0 0 3px rgba(31, 92, 240, .15); }
     .rp-caso-etiqueta { flex: none; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a96b2; }
@@ -3289,7 +3290,6 @@ export class SeguimientoComponent {
   enlaces = enlaces;
   private http = inject(HttpClient);
   private router = inject(Router);
-  private route = inject(ActivatedRoute);
   private filtro = inject(BusquedaService);
   sesiones = signal<Sesion[]>([]);
   realizadas = signal<SesionRealizada[]>([]);
@@ -3299,40 +3299,19 @@ export class SeguimientoComponent {
   vista: 'todas' | 'realizadas' = 'todas';
   busqueda = '';
   aviso = signal('');
-  ok = signal('');
   pagina = signal(1);
   paginaActual() { return paginaValida(this.pagina(), this.visibles().length); }
   filasPagina() { return paginaDe(this.visibles(), this.paginaActual()); }
   constructor() {
-    const pedida = Number(this.route.snapshot.queryParamMap.get('sesion'));
     this.http.get<Sesion[]>('/api/docente/sesiones').subscribe((dato) => {
       this.sesiones.set(dato);
-      const ordenadas = this.sesionesOrdenadas(dato);
-      const id = dato.some((s) => s.id === pedida) ? pedida : ordenadas[0]?.id;
-      if (id && this.vista === 'todas') this.ver(id);
+      if (dato[0] && this.vista === 'todas') this.ver(dato[0].id);
     });
     this.http.get<SesionRealizada[]>('/api/docente/seguimiento/sesiones').subscribe((dato) => this.realizadas.set(dato));
   }
   sesionesVista() {
     if (this.vista === 'realizadas') return this.realizadas();
-    return this.sesionesOrdenadas(this.sesiones());
-  }
-  sesionesOrdenadas(lista: Sesion[]) {
-    const peso = (estado: string) => estado === 'EN_CURSO' ? 0 : estado === 'FINALIZADO' ? 1 : 2;
-    return [...lista].sort((a, b) => peso(a.estado) - peso(b.estado)
-      || Date.parse(b.inicio || '') - Date.parse(a.inicio || ''));
-  }
-  etiquetaConvocatoria(sesion: Sesion | SesionRealizada) {
-    const estado = 'estado' in sesion && sesion.estado
-      ? this.etiquetaEstadoConvocatoria(sesion.estado)
-      : 'Finalizada';
-    return [sesion.caso, sesion.grupo, sesion.codigo, estado, horaCorta(sesion.inicio)].filter(Boolean).join(' · ');
-  }
-  etiquetaEstadoConvocatoria(estado: string) {
-    if (estado === 'EN_CURSO') return 'En curso';
-    if (estado === 'SIN_INICIAR') return 'Sin iniciar';
-    if (estado === 'FINALIZADO') return 'Finalizada';
-    return estado;
+    return this.sesiones();
   }
   cambiarVista() {
     const lista = this.sesionesVista();
@@ -3357,11 +3336,6 @@ export class SeguimientoComponent {
     return this.intentos()
       .filter((intento) => intento.estudiante === fila.estudiante)
       .sort((a, b) => a.numeroIntento - b.numeroIntento);
-  }
-  idUltimoIntento(fila: Fila) {
-    const lista = this.intentosDe(fila);
-    if (lista.length) return lista[lista.length - 1].id;
-    return fila.participacionId;
   }
   abrirIntento(evento: Event) {
     const valor = Number((evento.target as HTMLSelectElement).value);
@@ -3542,14 +3516,8 @@ export class SeguimientoComponent {
               @if (ok()) { <p class="ok">{{ ok() }}</p> }
               <div class="caso-acciones informe-valoracion-acciones">
                 <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
-                @if (puedeAutorizarRepeticion(actual)) {
-                  <button class="btn-oscuro" type="button" (click)="repetir(actual)">Autorizar repetición</button>
-                }
-                @if (actual.estado === 'EN_CURSO' && actual.sesionEstado === 'EN_CURSO') {
-                  <p class="sub">Cuando el estudiante termine este intento podrás autorizar otro.</p>
-                }
-                @if (actual.sesionEstado === 'FINALIZADO' && !actual.repeticionAutorizada) {
-                  <p class="sub">La repetición solo se autoriza mientras la convocatoria sigue en curso.</p>
+                @if (!actual.repeticionAutorizada) {
+                  <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
                 }
               </div>
             </article>
@@ -3639,14 +3607,8 @@ export class DetalleParticipacionComponent {
       error: (falla) => this.error.set(mensajeError(falla))
     });
   }
-  puedeAutorizarRepeticion(actual: Participacion) {
-    return actual.sesionEstado === 'EN_CURSO' && actual.estado !== 'EN_CURSO';
-  }
-  repetir(actual: Participacion) {
-    const url = actual.estudianteId
-      ? `/api/docente/sesiones/${actual.sesionId}/estudiantes/${actual.estudianteId}/repeticion`
-      : `/api/docente/participaciones/${actual.id}/repeticion`;
-    this.http.post(url, {}).subscribe({
+  repetir(id: number) {
+    this.http.post(`/api/docente/participaciones/${id}/repeticion`, {}).subscribe({
       next: () => { this.ok.set('Repetición autorizada para un intento adicional.'); this.cargar(); },
       error: (falla) => this.error.set(mensajeError(falla))
     });

@@ -1,6 +1,5 @@
 package com.dilema.servicio.seguimiento;
 
-import com.dilema.modelo.Catalogo;
 import com.dilema.modelo.Participacion;
 import com.dilema.modelo.Pregunta;
 import com.dilema.modelo.Respuesta;
@@ -67,14 +66,9 @@ public final class GeneradorReporte {
                     .sorted(Comparator.comparingInt((Participacion p) -> p.numeroIntento)
                             .thenComparing(p -> p.id == null ? Long.MAX_VALUE : p.id))
                     .toList();
-            boolean cerrada = sesion.estado() == Catalogo.EstadoSesion.FINALIZADO;
-            intentos = intentos.stream()
-                    .filter(p -> !p.ausente() || cerrada)
-                    .toList();
             if (intentos.isEmpty()) {
-                lineas.add(new LineaReporte(estudiante.nombre, 0,
-                        cerrada ? EstadoLinea.AUSENTE : EstadoLinea.SIN_INICIAR,
-                        cerrada ? new BigDecimal("0.0") : BigDecimal.ZERO, 0, total, NivelDesempeno.BAJO, ""));
+                lineas.add(new LineaReporte(estudiante.nombre, 0, EstadoLinea.AUSENTE,
+                        new BigDecimal("0.0"), 0, total, NivelDesempeno.BAJO, ""));
                 continue;
             }
             for (Participacion intento : intentos) {
@@ -95,10 +89,7 @@ public final class GeneradorReporte {
     }
 
     private EstadoLinea estadoDe(Participacion intento) {
-        if (intento.ausente()) {
-            return intento.sesion != null && intento.sesion.estado() == Catalogo.EstadoSesion.FINALIZADO
-                    ? EstadoLinea.AUSENTE : EstadoLinea.SIN_INICIAR;
-        }
+        if (intento.ausente()) return EstadoLinea.AUSENTE;
         if (intento.respuestas == null || intento.sesion == null || intento.sesion.caso == null) {
             return EstadoLinea.PARCIAL;
         }

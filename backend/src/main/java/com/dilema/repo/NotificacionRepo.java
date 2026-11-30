@@ -4,8 +4,9 @@ import com.dilema.modelo.Notificacion;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface NotificacionRepo extends JpaRepository<Notificacion, Long> {
     List<Notificacion> findByUsuarioIdOrderByFechaDescIdDesc(Long usuarioId);
-    List<Notificacion> findByUsuarioIdAndReferencia(Long usuarioId, String referencia);
+    Optional<Notificacion> findByUsuarioIdAndReferencia(Long usuarioId, String referencia);
 }

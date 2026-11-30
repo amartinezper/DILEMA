@@ -83,7 +83,7 @@ class FachadaAgendamientoTest {
         Contratos.SesionVista vista = fachada.agendar(docente, agenda());
 
         assertEquals("SIN_INICIAR", vista.estado());
-        assertTrue(vista.codigo() != null && vista.codigo().startsWith("DL-"));
+        assertTrue(vista.codigo().startsWith("DL-"));
         assertEquals("Aula 1", vista.lugar());
         verify(padron).incluir(any(), org.mockito.ArgumentMatchers.eq(estudiante));
         verify(notificador).convocado(org.mockito.ArgumentMatchers.eq(estudiante), any());

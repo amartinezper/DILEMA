@@ -2,7 +2,6 @@ package com.dilema.servicio;
 
 import com.dilema.dto.Contratos;
 import com.dilema.modelo.*;
-import com.dilema.tiempo.Hora;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -99,17 +98,11 @@ public class Mapeador {
      * escenarios para la novela del estudiante. Sin vínculos, las dos listas van vacías.
      */
     public Contratos.SesionVista sesion(SesionCaso s, Participacion participacion, List<EscenarioPersonaje> vinculos) {
-        return sesion(s, participacion, vinculos, false);
-    }
-
-    public Contratos.SesionVista sesion(SesionCaso s, Participacion participacion, List<EscenarioPersonaje> vinculos,
-                                        boolean ingresoAutorizado) {
         Integer progreso = null;
         if (participacion != null) {
             int total = s.caso.escenarios.stream().mapToInt(e -> e.preguntas.size()).sum();
             progreso = total == 0 ? 0 : (int) Math.round(participacion.respuestas.size() * 100.0 / total);
         }
-        var ahora = Hora.ahora();
         return new Contratos.SesionVista(s.id, s.codigo, s.estado().name(),
                 s.inicio == null ? null : s.inicio.toString(),
                 s.fin == null ? null : s.fin.toString(),
@@ -120,9 +113,7 @@ public class Mapeador {
                 participacion == null ? null : participacion.estadoNombre(),
                 participacion == null ? null : participacion.nota(),
                 progreso,
-                (participacion != null && participacion.autorizacion != null) || ingresoAutorizado,
-                s.ventanaAbierta(ahora),
-                s.permiteIngreso(ahora),
+                participacion != null && participacion.autorizacion != null,
                 vinculos == null ? List.of() : personajes(s.caso, vinculos),
                 vinculos == null ? List.of() : escenarios(s.caso));
     }

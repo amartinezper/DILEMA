@@ -21,7 +21,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 const explicaciones: Record<string, string> = {
   'RF-23: la ventana de la sesión ya cerró.': 'Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.',
   'RF-22: ya pasó el tiempo definido por el docente para iniciar.': 'Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.',
-  'RF-25: la sesión ya finalizó y no admite participación.': 'Esta convocatoria ya finalizó.',
+  'RF-25: la sesión ya finalizó y no admite participación.': 'Esta sesión ya finalizó, así que ya no puedes participar.',
   'RF-25: ya registraste una participación. Solo el docente creador puede autorizar otra.': 'Ya completaste este caso. Para intentarlo otra vez, el docente que lo creó tiene que autorizarlo.',
   'RF-19: solo se finaliza una sesión en curso.': 'Solo puedes cerrar una sesión que esté en curso.',
   'RF-19: solo se inicia una sesión sin iniciar.': 'Solo puedes abrir una sesión que todavía no ha comenzado.',
@@ -60,13 +60,11 @@ export interface Persona { id: number; nombre: string; email: string; }
 export interface Grupo { id: number; nombre: string; espacioAcademico: string; docente: Persona; estudiantes: Persona[]; }
 export interface EscenarioVista { nombre: string; contexto: string; }
 export interface Sesion {
-  id: number; codigo: string | null; estado: string; inicio: string; fin: string; tiempoMaxMin: number; toleranciaMin: number;
+  id: number; codigo: string; estado: string; inicio: string; fin: string; tiempoMaxMin: number; toleranciaMin: number;
   lugar: string; mensaje: string; casoId: number; caso: string; grupoId: number; grupo: string; espacio: string;
   desarrollo: string; contexto: string; sensible: boolean; advertencia: string;
   participacionId: number | null; participacionEstado: string | null; nota: number | null; progreso: number | null;
   repeticionAutorizada: boolean;
-  ventanaAbierta?: boolean;
-  ingresoHabilitado?: boolean;
   /** Personajes (con sus escenarios) y escenarios del caso, para la novela del briefing. */
   personajes?: PersonajeCaso[]; escenarios?: EscenarioVista[];
 }
@@ -85,12 +83,10 @@ export interface Participacion {
   estudiante: string; preguntas: PreguntaJuego[]; repeticionAutorizada: boolean;
   aciertos: number | null; errores: number | null; sinResponder: number | null;
   casoId?: number; desarrollo?: string; contexto?: string; personajes?: PersonajeCaso[];
-  sesionEstado?: string;
-  estudianteId?: number;
 }
 export interface Fila { participacionId: number | null; estudianteId: number; estudiante: string; email: string; estado: string; nota: number | null; retroalimentacion: string | null; repeticionAutorizada: boolean; }
 export interface IntentoConsultado { id: number; estudiante: string; numeroIntento: number; estado: string; }
-export interface SesionRealizada { id: number; caso: string; grupo: string; inicio: string; fin: string; codigo?: string | null; }
+export interface SesionRealizada { id: number; caso: string; grupo: string; inicio: string; fin: string; }
 export interface RespuestaVigente { pregunta: string; opcion: string | null; acertada: boolean | null; explicacion: string | null; fundamento: string | null; }
 export interface ParticipacionConsultada {
   id: number; estudiante: string; numeroIntento: number; valoracionGeneral: string; respuestas: RespuestaVigente[];
