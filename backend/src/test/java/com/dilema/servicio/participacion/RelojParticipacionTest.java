@@ -1,5 +1,6 @@
 package com.dilema.servicio.participacion;
 
+import com.dilema.modelo.Catalogo;
 import com.dilema.modelo.Participacion;
 import com.dilema.modelo.SesionCaso;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,18 @@ class RelojParticipacionTest {
                 LocalDateTime.of(2026, 6, 2, 9, 8));
         assertEquals(LocalDateTime.of(2026, 6, 2, 9, 8),
                 RelojParticipacion.finPorLimite(participacion, LocalDateTime.of(2026, 6, 2, 9, 12)));
+    }
+
+    @Test
+    @DisplayName("con la clase cerrada el tiempo corre desde el inicio, no desde el fin ya pasado")
+    void claseCerradaCuentaSoloElTiempoMaximo() {
+        Participacion participacion = intento(LocalDateTime.of(2026, 6, 2, 9, 0), 10,
+                LocalDateTime.of(2026, 6, 1, 8, 0));
+        participacion.sesion.cierreReal = LocalDateTime.of(2026, 6, 1, 10, 0);
+        assertEquals(Catalogo.EstadoSesion.FINALIZADO, participacion.sesion.estado());
+        assertFalse(RelojParticipacion.debeCerrar(participacion, LocalDateTime.of(2026, 6, 2, 9, 9)));
+        assertEquals(LocalDateTime.of(2026, 6, 2, 9, 10),
+                RelojParticipacion.finPorLimite(participacion, LocalDateTime.of(2026, 6, 2, 9, 20)));
     }
 
     private Participacion intento(LocalDateTime inicio, int minutos, LocalDateTime finSesion) {

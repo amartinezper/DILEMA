@@ -9,7 +9,7 @@ import { MarcoDocenteComponent } from '../shared/marco-docente.component';
 import { MarcoEstudianteComponent } from '../shared/marco-estudiante.component';
 import { AuthService } from '../core/auth.service';
 import { BusquedaService } from '../core/busqueda.service';
-import { Aviso, OpcionJuego, PanelEstudiante, Participacion, PersonajeCaso, PreguntaJuego, Sesion, mensajeError } from '../core/api.service';
+import { Aviso, OpcionJuego, PanelEstudiante, Participacion, PersonajeCaso, PreguntaJuego, Sesion, avisoPlazoVencido as textoPlazo, mensajeError } from '../core/api.service';
 import type { CasoReproductor, OpcionElegida } from '../shared/novela/novela-reproductor.component';
 import { NovelaReproductorComponent } from '../shared/novela/novela-reproductor.component';
 import { MusicaNovelaService } from '../shared/novela/musica-novela.service';
@@ -26,6 +26,14 @@ const enlaces = [
 
 /** Escena neutra del banco si no se puede leer escenas.json. */
 const FONDO_NEUTRO = '/escenas/oficina-institucional/1-dia.webp';
+
+/**
+ * Primer ingreso ya cerrado. Quien sigue en el intento, o tiene otro autorizado, todavía entra:
+ * el servidor solo aplica la tolerancia al primer ingreso.
+ */
+function ingresoCerrado(sesion: Sesion): boolean {
+  return sesion.estado === 'EN_CURSO' && !sesion.permiteIngreso && !sesion.participacionEstado && !sesion.repeticionAutorizada;
+}
 
 /** Id de la sesión con la que entró el estudiante (lo guarda AuthService al ingresar). */
 function sesionDelIngreso(): number | null {
@@ -115,11 +123,10 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                 <p class="chip-estrella"><app-icono nombre="estrella" [tamano]="18" /> Dilema destacado</p>
                 @if (destacado(); as caso) {
                   <h2>{{ caso.caso }}</h2>
-                  @if (caso.sensible) {
-                    <p class="destacado-sensible" role="note">⚠ {{ (caso.advertencia || '').trim() || 'Este caso trata temas sensibles.' }}</p>
-                  }
                   @if (textoDestacado()) { <p class="destacado-resumen">{{ textoDestacado() }}</p> }
-                  @if (caso.repeticionAutorizada || caso.participacionEstado === 'EN_CURSO' || !caso.participacionEstado) {
+                  @if (plazoVencido(caso)) {
+                    <p class="sub claro">{{ avisoPlazoVencido }}</p>
+                  } @else if (caso.repeticionAutorizada || caso.participacionEstado === 'EN_CURSO' || !caso.participacionEstado) {
                     <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">{{ caso.participacionEstado === 'EN_CURSO' ? 'Continuar' : 'Comenzar' }} <app-icono nombre="flecha" [tamano]="20" /></button>
                   } @else if (caso.participacionEstado === 'FINALIZADA' && caso.participacionId) {
                     <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Ver resultados <app-icono nombre="flecha" [tamano]="20" /></a>
@@ -127,6 +134,8 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                     <p class="sub claro">Esperando a que el docente inicie la sesión.</p>
                   } @else if (caso.estado === 'FINALIZADO' && !caso.participacionId) {
                     <p class="sub claro">No participaste. Ausencia 0,0.</p>
+                  } @else if (caso.participacionEstado === 'AUSENTE') {
+                    <p class="sub claro">La sesión ya finalizó.</p>
                   } @else {
                     <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">Comenzar <app-icono nombre="flecha" [tamano]="20" /></button>
                   }
@@ -214,7 +223,9 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                         @if (sesion.nota != null) { <span class="solo-movil">Puntaje <b>{{ notaMovil(sesion.nota) }}</b> / 5,0</span> }
                       </td>
                       <td class="derecha tm-accion">
-                        @if (sesion.repeticionAutorizada || sesion.participacionEstado === 'EN_CURSO' || !sesion.participacionEstado) {
+                        @if (plazoVencido(sesion)) {
+                          <span class="gris">{{ avisoPlazoVencido }}</span>
+                        } @else if (sesion.repeticionAutorizada || sesion.participacionEstado === 'EN_CURSO' || !sesion.participacionEstado) {
                           <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
                         } @else if (sesion.participacionEstado === 'FINALIZADA' && sesion.participacionId) {
                           <a class="adm-enlace" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Ver resultados <span aria-hidden="true">›</span></a>
@@ -222,6 +233,8 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
                           <span class="gris">Esperando inicio</span>
                         } @else if (sesion.estado === 'FINALIZADO' && !sesion.participacionId) {
                           <span class="gris">No participaste</span>
+                        } @else if (sesion.participacionEstado === 'AUSENTE') {
+                          <span class="gris">La sesión ya finalizó.</span>
                         } @else {
                           <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
                         }
@@ -318,6 +331,8 @@ type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
 })
 export class PanelEstudianteComponent {
   enlaces = enlaces;
+  readonly plazoVencido = ingresoCerrado;
+  readonly avisoPlazoVencido = textoPlazo;
   private http = inject(HttpClient);
   private router = inject(Router);
   auth = inject(AuthService);
@@ -570,16 +585,17 @@ export class PanelEstudianteComponent {
               </dl>
             </article>
           </div>
-          @if (actual.sensible && actual.advertencia) {
-            <article class="aviso"><strong>Advertencia.</strong> {{ actual.advertencia }}</article>
-          }
           @if (actual.contexto) { <article class="tarjeta"><h2>Contexto</h2><p>{{ actual.contexto }}</p></article> }
           <div [innerHTML]="actual.desarrollo"></div>
-          <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
+          @if (!plazoVencido(actual)) {
+            <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
+          }
           @if (error()) { <p class="error">{{ error() }}</p> }
           <div class="row">
             <a class="btn-suave" routerLink="/estudiante">Volver al panel</a>
-            @if (actual.estado === 'SIN_INICIAR') {
+            @if (plazoVencido(actual)) {
+              <p class="sub">{{ avisoPlazoVencido }}</p>
+            } @else if (actual.estado === 'SIN_INICIAR') {
               <p class="sub">El docente todavía no inicia la sesión.</p>
             } @else if (actual.participacionEstado === 'FINALIZADA' && actual.participacionId && !actual.repeticionAutorizada) {
               <button class="btn-oscuro" type="button" (click)="ver(actual.participacionId)">Ver resultados</button>
@@ -596,6 +612,8 @@ export class PanelEstudianteComponent {
 })
 export class BriefingComponent {
   enlaces = enlaces;
+  readonly plazoVencido = ingresoCerrado;
+  readonly avisoPlazoVencido = textoPlazo;
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private router = inject(Router);

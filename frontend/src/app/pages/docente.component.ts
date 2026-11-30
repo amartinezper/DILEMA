@@ -15,7 +15,7 @@ import { EscenaNovelaComponent } from '../shared/novela/escena-novela.component'
 import type { Asignacion } from '../shared/novela/elenco';
 import { FONDOS_MANUALES } from '../shared/novela/escena.service';
 import { NovelaReproductorComponent } from '../shared/novela/novela-reproductor.component';
-import { ResultadosNovela, calcularResultados } from '../shared/novela/resultados';
+import { ResultadosNovela, calcularResultados, nivelDeNota } from '../shared/novela/resultados';
 import { MusicaNovelaService } from '../shared/novela/musica-novela.service';
 import { NgTemplateOutlet } from '@angular/common';
 import { PaginacionTablaComponent, paginaDe, paginaValida } from '../shared/paginacion-tabla.component';
@@ -43,7 +43,7 @@ function horaCorta(valor: string | null | undefined) {
 }
 function casoVacio(): Caso {
   return {
-    nombre: '', desarrolloSituacional: '', contexto: '', tiempoEstimadoMin: 30, sensible: false, advertencia: '',
+    nombre: '', desarrolloSituacional: '', contexto: '', tiempoEstimadoMin: 30,
     bloques: [{ nombre: 'Escenario 1', contexto: '', preguntas: [preguntaVacia()] }],
     rubrica: [],
     personajes: [],
@@ -809,7 +809,6 @@ export class CreceDirective implements AfterViewInit {
       box-shadow: none !important; font-size: 12px !important; font-weight: 700 !important;
     }
     .ed-panel .insertar:hover { background: #f2f6ff !important; transform: none !important; }
-    .ed-sensible { background: #fff8ec; border: 1px solid #f6e3bf; border-radius: 12px; padding: 12px 14px; }
     .ed-quitar {
       display: inline-flex !important; align-items: center; gap: 6px;
       border: 0 !important; background: transparent !important; box-shadow: none !important;
@@ -982,15 +981,6 @@ export class CreceDirective implements AfterViewInit {
                   <input type="number" [(ngModel)]="caso.tiempoEstimadoMin" [disabled]="bloqueado()" />
                 </label>
               </div>
-              <div class="caso-casilla-check ed-sensible">
-                <label class="check"><input type="checkbox" [(ngModel)]="caso.sensible" [disabled]="bloqueado()" /> <span>Contenido sensible (el estudiante verá una advertencia)</span></label>
-              </div>
-              @if (caso.sensible) {
-                <label class="caso-campo">
-                  <span class="caso-etiqueta">Advertencia</span>
-                  <textarea [(ngModel)]="caso.advertencia" [disabled]="bloqueado()" placeholder="Texto que verá el estudiante antes de entrar"></textarea>
-                </label>
-              }
             </section>
             <section class="caso-casilla">
               <h3 class="ed-seccion">Desarrollo situacional</h3>
@@ -2579,9 +2569,9 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
                           <button class="pg-principal" type="button" (click)="accion(sesion.id, 'iniciar')"
                             [attr.aria-label]="'Iniciar la sesión ' + sesion.codigo">Iniciar</button>
                         } @else if (sesion.estado === 'EN_CURSO') {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Bitácora de la sesión ' + sesion.codigo">Bitácora <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" [routerLink]="['/docente/seguimiento']" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Bitácora de la sesión ' + sesion.codigo">Bitácora <span aria-hidden="true">›</span></a>
                         } @else {
-                          <a class="pg-suave" routerLink="/docente/seguimiento" [attr.aria-label]="'Reportes de la sesión ' + sesion.codigo">Ver reportes <span aria-hidden="true">›</span></a>
+                          <a class="pg-suave" [routerLink]="['/docente/seguimiento']" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Reportes de la sesión ' + sesion.codigo">Ver reportes <span aria-hidden="true">›</span></a>
                         }
                         @if (sesion.estado === 'FINALIZADO') {
                           <span class="pg-mas-vacio" aria-hidden="true"></span>
@@ -3303,9 +3293,13 @@ export class SeguimientoComponent {
   paginaActual() { return paginaValida(this.pagina(), this.visibles().length); }
   filasPagina() { return paginaDe(this.visibles(), this.paginaActual()); }
   constructor() {
+    const pedida = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('sesion'));
     this.http.get<Sesion[]>('/api/docente/sesiones').subscribe((dato) => {
       this.sesiones.set(dato);
-      if (dato[0] && this.vista === 'todas') this.ver(dato[0].id);
+      if (this.vista !== 'todas') return;
+      const elegida = dato.find((item) => item.id === pedida);
+      if (elegida) this.ver(elegida.id);
+      else if (dato[0]) this.ver(dato[0].id);
     });
     this.http.get<SesionRealizada[]>('/api/docente/seguimiento/sesiones').subscribe((dato) => this.realizadas.set(dato));
   }
@@ -3352,13 +3346,7 @@ export class SeguimientoComponent {
     if (estado === 'SIN_INICIAR') return 'Sin iniciar';
     return estado;
   }
-  nivel(nota: number | null) {
-    if (nota == null) return '—';
-    if (nota >= 4.6) return 'Superior';
-    if (nota >= 4) return 'Alto';
-    if (nota >= 3) return 'Básico';
-    return 'Bajo';
-  }
+  nivel(nota: number | null) { return nivelDeNota(nota); }
   finalizados() { return this.filas().filter((f) => f.estado === 'FINALIZADA' || f.estado === 'AUSENTE').length; }
   promedio() {
     const notas = this.filas().map((f) => f.nota).filter((n): n is number => n != null);
@@ -3507,7 +3495,9 @@ export class SeguimientoComponent {
             <article class="tarjeta informe-valoracion">
               <div class="informe-valoracion-cabeza">
                 <h2>Valoración del docente</h2>
-                @if (actual.repeticionAutorizada) { <span class="informe-aviso">Ya hay un intento adicional autorizado.</span> }
+                @if (actual.repeticionAutorizada) {
+                  <span class="informe-aviso">{{ actual.estado === 'AUSENTE' ? 'Intento habilitado.' : 'Ya hay un intento adicional autorizado.' }}</span>
+                }
               </div>
               <label class="field"><span>Comentario para el estudiante</span>
                 <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
@@ -3517,7 +3507,7 @@ export class SeguimientoComponent {
               <div class="caso-acciones informe-valoracion-acciones">
                 <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
                 @if (!actual.repeticionAutorizada) {
-                  <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
+                  <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA' && actual.estado !== 'AUSENTE'" (click)="repetir(actual.id)">{{ actual.estado === 'AUSENTE' ? 'Habilitar intento' : 'Autorizar repetición' }}</button>
                 }
               </div>
             </article>
@@ -3543,13 +3533,7 @@ export class DetalleParticipacionComponent {
     if (estado === 'EN_CURSO') return 'En curso';
     return estado;
   }
-  nivel(nota: number | null) {
-    if (nota == null) return '—';
-    if (nota >= 4.6) return 'Superior';
-    if (nota >= 4) return 'Alto';
-    if (nota >= 3) return 'Básico';
-    return 'Bajo';
-  }
+  nivel(nota: number | null) { return nivelDeNota(nota); }
   etiquetaOpcion(pregunta: PreguntaJuego, opcion: OpcionJuego) {
     const elegida = pregunta.seleccionId === opcion.id;
     if (elegida && opcion.correcta) return '✓ Eligió la respuesta adecuada';
@@ -3609,7 +3593,10 @@ export class DetalleParticipacionComponent {
   }
   repetir(id: number) {
     this.http.post(`/api/docente/participaciones/${id}/repeticion`, {}).subscribe({
-      next: () => { this.ok.set('Repetición autorizada para un intento adicional.'); this.cargar(); },
+      next: () => {
+        this.ok.set(this.dato()?.estado === 'AUSENTE' ? 'Intento habilitado.' : 'Repetición autorizada para un intento adicional.');
+        this.cargar();
+      },
       error: (falla) => this.error.set(mensajeError(falla))
     });
   }

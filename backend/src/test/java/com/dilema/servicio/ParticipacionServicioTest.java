@@ -1,6 +1,7 @@
 package com.dilema.servicio;
 
 import com.dilema.dto.Contratos;
+import com.dilema.modelo.AutorizacionRepeticion;
 import com.dilema.modelo.Caso;
 import com.dilema.modelo.Catalogo;
 import com.dilema.modelo.CriterioRubrica;
@@ -155,6 +156,34 @@ class ParticipacionServicioTest {
     }
 
     @Test
+    @DisplayName("una ausencia se habilita una sola vez con la sesión ya cerrada")
+    void habilitaAusenciaConLaSesionCerrada() {
+        sesion.cierreReal = Hora.ahora();
+        Participacion ausencia = ausencia();
+        when(participaciones.findById(11L)).thenReturn(Optional.of(ausencia));
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of(ausencia));
+
+        servicio.autorizarRepeticion(docente, 11L);
+        assertNotNull(ausencia.autorizacion);
+        verify(bitacora).avisar(estudiante, "SISTEMA", "Intento habilitado", "El docente habilitó el intento de Crisis.");
+        assertThrows(ReglaNegocio.class, () -> servicio.autorizarRepeticion(docente, 11L));
+    }
+
+    @Test
+    @DisplayName("el ausente habilitado empieza aunque la sesión ya cerró; sin permiso, no")
+    void ausenteHabilitadoEntraSoloConElPermiso() {
+        sesion.cierreReal = Hora.ahora();
+        sesion.fin = Hora.ahora().minusHours(1);
+        Participacion ausencia = ausencia();
+        when(participaciones.findByEstudianteIdAndSesionId(2L, 4L)).thenReturn(List.of(ausencia));
+        assertThrows(ReglaNegocio.class, () -> servicio.iniciar(estudiante, 4L));
+
+        ausencia.autorizacion = new AutorizacionRepeticion();
+        Contratos.ParticipacionVista vista = servicio.iniciar(estudiante, 4L);
+        assertEquals("EN_CURSO", vista.estado());
+    }
+
+    @Test
     @DisplayName("RF-11 / RF-27 el panel del estudiante lista los avisos guardados y cuenta solo los no leídos")
     void panel() {
         when(sesiones.delEstudiante(2L)).thenReturn(List.of(sesion));
@@ -265,6 +294,16 @@ class ParticipacionServicioTest {
         vinculo.personajeId = personajeId;
         vinculo.casoId = 5L;
         return vinculo;
+    }
+
+    private Participacion ausencia() {
+        Participacion participacion = new Participacion();
+        participacion.id = 11L;
+        participacion.estudiante = estudiante;
+        participacion.sesion = sesion;
+        participacion.casoId = 5L;
+        participacion.numeroIntento = 1;
+        return participacion;
     }
 
     private Participacion enCurso() {

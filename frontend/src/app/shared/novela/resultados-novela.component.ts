@@ -1,16 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
-import { FilaResultado, ResultadosNovela, nivelDeNota } from './resultados';
+import { FilaResultado, NivelNota, ResultadosNovela, nivelDeNota } from './resultados';
 
 type Fila = FilaResultado & { clave: string; numero: number; enunciadoTexto: string };
 
-/** Tinta de cada nivel (los mismos niveles de siempre: nivelDeNota en resultados.ts). */
-const TINTA: Record<'bajo' | 'medio' | 'alto', string> = { bajo: '#d92d3a', medio: '#e07a10', alto: '#1f4fd8' };
+/** Tinta de cada nivel, la misma del seguimiento del docente. */
+const TINTA: Record<NivelNota, string> = { Bajo: '#e5484d', 'Básico': '#f0a020', Alto: '#2a7bff', Superior: '#22a55a' };
 
 /**
  * Resultados al terminar el caso, escritos sobre la hoja de la "Libreta del caso": la nota encerrada en un
  * óvalo a mano con el sello del nivel, post-its de aciertos, fallos y sin responder, el avance hacia la nota
  * máxima y una tarjeta por decisión con lo que se eligió y la retroalimentación. Solo muestra lo que recibe:
- * no calcula la nota, el nivel ni si una opción es correcta.
+ * no calcula la nota ni si una opción es correcta. El nombre del nivel sale de la escala del reporte.
  *
  * Dentro del juego va sobre la hoja de la libreta del reproductor; con `hoja` dibuja su propia hoja (pantalla
  * "Ver resultados" del estudiante, fuera del juego).
@@ -48,10 +48,10 @@ const TINTA: Record<'bajo' | 'medio' | 'alto', string> = { bajo: '#d92d3a', medi
             <p><span>Tu avance hacia la nota máxima</span><span>{{ porcentaje() }} %</span></p>
             <div class="rn-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="porcentaje()"
               aria-label="Avance hacia la nota máxima"><i [style.width.%]="porcentaje()"></i></div>
-            <!-- Marcas en los límites reales de los niveles: bajo < 3,0 ≤ medio < 4,0 ≤ alto. -->
+            <!-- Cortes de la escala: 3,0 Básico, 4,0 Alto, 4,6 Superior. -->
             <div class="rn-marcas" aria-hidden="true">
-              <span style="left: 0">0</span><span style="left: 30%">Bajo</span><span style="left: 70%">Medio</span>
-              <span style="left: 90%">Alto</span><span style="left: 100%">5,0</span>
+              <span style="left: 0">0</span><span style="left: 60%">3,0</span><span style="left: 80%">4,0</span>
+              <span style="left: 92%">4,6</span><span style="left: 100%">5,0</span>
             </div>
           </div>
         </div>

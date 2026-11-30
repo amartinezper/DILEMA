@@ -78,4 +78,10 @@ public class NotificadorConvocatoria {
                 "El docente autorizó un nuevo intento de " + sesion.caso.nombre
                         + ".\nURL: " + urlApp + "/ingreso");
     }
+
+    public void habilitacion(Usuario estudiante, SesionCaso sesion) {
+        bitacora.avisar(estudiante, "CORREO", "Intento habilitado",
+                "El docente habilitó el intento de " + sesion.caso.nombre
+                        + ".\nURL: " + urlApp + "/ingreso");
+    }
 }

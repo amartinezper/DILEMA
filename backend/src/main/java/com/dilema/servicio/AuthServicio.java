@@ -130,7 +130,7 @@ public class AuthServicio {
                     throw new ReglaNegocio("Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.");
                 }
                 if (!sesion.permiteIngreso(ahora)) {
-                    throw new ReglaNegocio("Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.");
+                    throw new ReglaNegocio(SesionCaso.AVISO_PLAZO_VENCIDO);
                 }
             }
             return new Resultado(usuario, sesion);

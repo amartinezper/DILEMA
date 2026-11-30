@@ -111,8 +111,10 @@ public class ParticipacionServicio {
             throw new AccesoDenegado("No estás autorizado en esta convocatoria.");
         }
         LocalDateTime ahora = Hora.ahora();
-        puerta.sesionAbierta(sesion, ahora);
         List<Participacion> propias = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id);
+        // Entra solo quien tiene la ausencia habilitada. Los demás siguen viendo la sesión finalizada.
+        if (ausenciaHabilitada(propias)) return vista(intentoHabilitado(estudiante, sesion, propias, ahora), false);
+        puerta.sesionAbierta(sesion, ahora);
         Participacion enCurso = propias.stream().filter(Participacion::enCurso).findFirst().orElse(null);
         if (enCurso != null) {
             if (cerrarSiVencio(enCurso, ahora)) return vista(enCurso, true);
@@ -193,10 +195,18 @@ public class ParticipacionServicio {
         if (!participacion.sesion.caso.docente.id.equals(docente.id)) {
             throw new AccesoDenegado("Solo el docente que creó el caso puede autorizar otro intento.");
         }
-        if (participacion.sesion.estado() != Catalogo.EstadoSesion.EN_CURSO) {
+        // La ausencia solo existe con la clase cerrada: se habilita ahí, sin reabrir la sesión.
+        // Un intento ya terminado, con la clase cerrada, se sigue rechazando.
+        boolean ausencia = participacion.ausente();
+        if (ausencia) {
+            if (participacion.sesion.estado() != Catalogo.EstadoSesion.FINALIZADO) {
+                throw new ReglaNegocio("Solo se habilita una ausencia cuando la sesión ya finalizó.");
+            }
+        } else if (participacion.sesion.estado() != Catalogo.EstadoSesion.EN_CURSO) {
             throw new ReglaNegocio("No se puede autorizar otro intento porque la sesión no está en curso.");
+        } else if (!participacion.finalizada()) {
+            throw new ReglaNegocio("Solo se autoriza repetir un intento ya terminado.");
         }
-        if (!participacion.finalizada()) throw new ReglaNegocio("Solo se autoriza repetir un intento ya terminado.");
         Participacion ultima = participaciones.findByEstudianteIdAndSesionId(participacion.estudiante.id, participacion.sesion.id)
                 .stream().max(Comparator.comparing(p -> p.id)).orElse(participacion);
         if (!ultima.id.equals(participacion.id)) {
@@ -209,9 +219,36 @@ public class ParticipacionServicio {
         permiso.participacion = participacion;
         permiso.fechaAutorizacion = Hora.ahora();
         participacion.autorizacion = permiso;
-        if (notificador != null) notificador.repeticion(participacion.estudiante, participacion.sesion);
-        bitacora.avisar(participacion.estudiante, "SISTEMA", "Repetición autorizada",
-                "El docente autorizó un nuevo intento de " + participacion.sesion.caso.nombre + ".");
+        String caso = participacion.sesion.caso.nombre;
+        if (ausencia) {
+            if (notificador != null) notificador.habilitacion(participacion.estudiante, participacion.sesion);
+            bitacora.avisar(participacion.estudiante, "SISTEMA", "Intento habilitado",
+                    "El docente habilitó el intento de " + caso + ".");
+        } else {
+            if (notificador != null) notificador.repeticion(participacion.estudiante, participacion.sesion);
+            bitacora.avisar(participacion.estudiante, "SISTEMA", "Repetición autorizada",
+                    "El docente autorizó un nuevo intento de " + caso + ".");
+        }
+    }
+
+    /**
+     * Ausencia con el permiso del docente y sin un intento posterior.
+     * Quien ya empezó o ya terminó el habilitado no vuelve a entrar por aquí.
+     */
+    private boolean ausenciaHabilitada(List<Participacion> propias) {
+        if (propias.stream().anyMatch(p -> p.enCurso() || p.finalizada())) return false;
+        return propias.stream().anyMatch(p -> p.ausente() && p.autorizacion != null);
+    }
+
+    private Participacion intentoHabilitado(Usuario estudiante, SesionCaso sesion, List<Participacion> propias, LocalDateTime ahora) {
+        Participacion ausencia = propias.stream().filter(Participacion::ausente).max(Comparator.comparing(p -> p.id)).orElseThrow();
+        Participacion nueva = new Participacion();
+        nueva.estudiante = estudiante;
+        nueva.sesion = sesion;
+        nueva.casoId = sesion.caso.id;
+        nueva.numeroIntento = ausencia.numeroIntento + 1;
+        nueva.inicio = ahora;
+        return participaciones.save(nueva);
     }
 
     @Transactional(readOnly = true)

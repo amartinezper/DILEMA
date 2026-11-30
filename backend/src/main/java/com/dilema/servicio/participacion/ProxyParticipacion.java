@@ -24,7 +24,7 @@ public class ProxyParticipacion {
 
     public void ingresoTardio(SesionCaso sesion, LocalDateTime ahora) {
         if (!sesion.permiteIngreso(ahora)) {
-            throw new ReglaNegocio("Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.");
+            throw new ReglaNegocio(SesionCaso.AVISO_PLAZO_VENCIDO);
         }
     }
 

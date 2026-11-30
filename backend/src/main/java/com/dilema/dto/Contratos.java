@@ -16,10 +16,10 @@ public final class Contratos {
     public record PersonajeIn(Long id, String nombre, String descripcion, List<Integer> escenarios) {}
     public record CriterioIn(Long id, String nombre, double peso, String descripcion) {}
     public record CasoIn(String nombre, String desarrolloSituacional, String contexto, Integer tiempoEstimadoMin,
-                         boolean sensible, String advertencia, List<BloqueIn> bloques, List<CriterioIn> rubrica,
+                         List<BloqueIn> bloques, List<CriterioIn> rubrica,
                          List<PersonajeIn> personajes, String repartoRubrica) {}
     public record CasoVista(Long id, String nombre, String desarrolloSituacional, String contexto, Integer tiempoEstimadoMin,
-                            boolean sensible, String advertencia, String estado, Long docenteId,
+                            String estado, Long docenteId,
                             List<BloqueIn> bloques, List<CriterioIn> rubrica, List<PersonajeIn> personajes,
                             String repartoRubrica) {}
     public record CasoResumen(Long id, String nombre, String estado, Integer tiempoEstimadoMin, int bloques, int preguntas) {}
@@ -34,8 +34,8 @@ public final class Contratos {
     public record SesionVista(Long id, String codigo, String estado, String inicio, String fin, int tiempoMaxMin,
                               int toleranciaMin, String lugar, String mensaje, Long casoId, String caso,
                               Long grupoId, String grupo, String espacio, String desarrollo, String contexto,
-                              boolean sensible, String advertencia, Long participacionId, String participacionEstado,
-                              Double nota, Integer progreso, boolean repeticionAutorizada,
+                              Long participacionId, String participacionEstado,
+                              Double nota, Integer progreso, boolean repeticionAutorizada, boolean permiteIngreso,
                               List<PersonajeIn> personajes, List<EscenarioVista> escenarios) {}
     /** Nombre y contexto de un escenario: el briefing los usa para asignar el mismo elenco que la simulación. */
     public record EscenarioVista(String nombre, String contexto) {}

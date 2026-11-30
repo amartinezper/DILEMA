@@ -72,6 +72,6 @@ class DirectorCasoTest {
     }
 
     private static Contratos.CasoIn entrada(String nombre, String desarrollo, String contexto, Integer tiempo) {
-        return new Contratos.CasoIn(nombre, desarrollo, contexto, tiempo, false, "", null, null, null, null);
+        return new Contratos.CasoIn(nombre, desarrollo, contexto, tiempo, null, null, null, null);
     }
 }

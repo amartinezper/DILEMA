@@ -12,8 +12,6 @@ body:
       "desarrolloSituacional": "El grupo debe acordar cómo abrir la conversación.",
       "contexto": "Práctica en el aula.",
       "tiempoEstimadoMin": 40,
-      "sensible": false,
-      "advertencia": "",
       "repartoRubrica": "PONDERADA",
       "bloques": [
         {

@@ -17,10 +17,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   }));
 };
 
+/** El mismo aviso que SesionCaso.AVISO_PLAZO_VENCIDO. */
+export const avisoPlazoVencido = 'Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.';
+
 /** El API antiguo anteponía el código del requisito. El cliente ve la explicación, no el código. */
 const explicaciones: Record<string, string> = {
   'RF-23: la ventana de la sesión ya cerró.': 'Esta convocatoria ya terminó. La fecha de cierre pasó y ya no puedes entrar con este código.',
-  'RF-22: ya pasó el tiempo definido por el docente para iniciar.': 'Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.',
+  'RF-22: ya pasó el tiempo definido por el docente para iniciar.': avisoPlazoVencido,
   'RF-25: la sesión ya finalizó y no admite participación.': 'Esta sesión ya finalizó, así que ya no puedes participar.',
   'RF-25: ya registraste una participación. Solo el docente creador puede autorizar otra.': 'Ya completaste este caso. Para intentarlo otra vez, el docente que lo creó tiene que autorizarlo.',
   'RF-19: solo se finaliza una sesión en curso.': 'Solo puedes cerrar una sesión que esté en curso.',
@@ -52,7 +55,7 @@ export interface PersonajeCaso { id?: number; nombre: string; descripcion: strin
 export interface Criterio { id?: number; nombre: string; peso: number; descripcion: string; }
 export interface Caso {
   id?: number; nombre: string; desarrolloSituacional: string; contexto: string; tiempoEstimadoMin: number;
-  sensible: boolean; advertencia: string; estado?: string; bloques: Bloque[]; rubrica: Criterio[];
+  estado?: string; bloques: Bloque[]; rubrica: Criterio[];
   personajes: PersonajeCaso[]; repartoRubrica?: string;
 }
 export interface CasoResumen { id: number; nombre: string; estado: string; tiempoEstimadoMin: number; bloques: number; preguntas: number; }
@@ -62,9 +65,9 @@ export interface EscenarioVista { nombre: string; contexto: string; }
 export interface Sesion {
   id: number; codigo: string; estado: string; inicio: string; fin: string; tiempoMaxMin: number; toleranciaMin: number;
   lugar: string; mensaje: string; casoId: number; caso: string; grupoId: number; grupo: string; espacio: string;
-  desarrollo: string; contexto: string; sensible: boolean; advertencia: string;
+  desarrollo: string; contexto: string;
   participacionId: number | null; participacionEstado: string | null; nota: number | null; progreso: number | null;
-  repeticionAutorizada: boolean;
+  repeticionAutorizada: boolean; permiteIngreso: boolean;
   /** Personajes (con sus escenarios) y escenarios del caso, para la novela del briefing. */
   personajes?: PersonajeCaso[]; escenarios?: EscenarioVista[];
 }

@@ -2,6 +2,7 @@ package com.dilema.servicio;
 
 import com.dilema.dto.Contratos;
 import com.dilema.modelo.*;
+import com.dilema.tiempo.Hora;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -21,7 +22,7 @@ public class Mapeador {
 
     public Contratos.CasoVista caso(Caso caso, List<EscenarioPersonaje> vinculos) {
         return new Contratos.CasoVista(caso.id, caso.nombre, caso.desarrolloSituacional, caso.contexto,
-                caso.tiempoEstimadoMin, false, "", caso.estado.name(), caso.docente.id,
+                caso.tiempoEstimadoMin, caso.estado.name(), caso.docente.id,
                 bloques(caso), rubrica(caso), personajes(caso, vinculos),
                 caso.repartoRubrica == null ? "PONDERADA" : caso.repartoRubrica);
     }
@@ -108,12 +109,13 @@ public class Mapeador {
                 s.fin == null ? null : s.fin.toString(),
                 s.tiempoMaxMin, s.toleranciaMin, s.lugar, s.mensaje,
                 s.caso.id, s.caso.nombre, s.grupo.id, s.grupo.nombre, s.grupo.semestre,
-                s.caso.desarrolloSituacional, s.caso.contexto, false, "",
+                s.caso.desarrolloSituacional, s.caso.contexto,
                 participacion == null ? null : participacion.id,
                 participacion == null ? null : participacion.estadoNombre(),
                 participacion == null ? null : participacion.nota(),
                 progreso,
                 participacion != null && participacion.autorizacion != null,
+                s.permiteIngreso(Hora.ahora()),
                 vinculos == null ? List.of() : personajes(s.caso, vinculos),
                 vinculos == null ? List.of() : escenarios(s.caso));
     }

@@ -25,14 +25,18 @@ public class DatosIniciales implements CommandLineRunner {
     private final PasswordEncoder cifrado;
     private final String claveAdmin;
     private final String claveDocente;
+    private final boolean produccion;
 
     public DatosIniciales(UsuarioRepo usuarios, GrupoRepo grupos, CasoRepo casos, SesionRepo sesiones,
                           SesionEstudianteRepo autorizados, EscenarioPersonajeRepo vinculos,
                           FabricaCuentas fabrica, PasswordEncoder cifrado,
                           @Value("${DILEMA_CLAVE_ADMIN:admin123}") String claveAdmin,
-                          @Value("${DILEMA_CLAVE_DOCENTE:docente123}") String claveDocente) {
+                          @Value("${DILEMA_CLAVE_DOCENTE:docente123}") String claveDocente,
+                          @Value("${DILEMA_ENTORNO:}") String entorno) {
         this.claveAdmin = claveAdmin;
         this.claveDocente = claveDocente;
+        this.produccion = esProduccion(entorno);
+        if (this.produccion) exigirClavesDeProduccion(claveAdmin, claveDocente);
         this.usuarios = usuarios;
         this.grupos = grupos;
         this.casos = casos;
@@ -49,7 +53,7 @@ public class DatosIniciales implements CommandLineRunner {
         fabrica.asegurarCatalogo();
         if (usuarios.count() > 0) {
             usuarios.findAll().forEach(fabrica::otorgarSiVacio);
-            asegurarPractica();
+            if (!produccion) asegurarPractica();
             return;
         }
 
@@ -65,7 +69,7 @@ public class DatosIniciales implements CommandLineRunner {
         usuarios.save(estudiante);
         fabrica.otorgarSiVacio(admin);
         fabrica.otorgarSiVacio(docente);
-        asegurarPractica();
+        if (!produccion) asegurarPractica();
 
         Grupo grupo = new Grupo();
         grupo.nombre = "Psicología Social";
@@ -143,10 +147,30 @@ public class DatosIniciales implements CommandLineRunner {
         autorizados.save(fila);
     }
 
+    /** Local y Docker. En producción ({@code DILEMA_ENTORNO=produccion}) no se llama. */
+    static boolean esProduccion(String entorno) {
+        return entorno != null && entorno.trim().equalsIgnoreCase("produccion");
+    }
+
+    /**
+     * Las claves por defecto sirven para la demostración local. En producción tienen que venir
+     * definidas y no pueden ser admin123 ni docente123.
+     */
+    static void exigirClavesDeProduccion(String claveAdmin, String claveDocente) {
+        if (claveDeDemostracion(claveAdmin, "admin123") || claveDeDemostracion(claveDocente, "docente123")) {
+            throw new IllegalStateException(
+                    "En producción define DILEMA_CLAVE_ADMIN y DILEMA_CLAVE_DOCENTE, distintas de admin123 y docente123.");
+        }
+    }
+
+    private static boolean claveDeDemostracion(String clave, String demostracion) {
+        return clave == null || clave.isBlank() || clave.equals(demostracion);
+    }
+
     /**
      * La cuenta de práctica debe poder diseñar casos y abrir grupos sin pasar otra vez por administración.
      * El código DILEMA-2026 también se reabre: si no, el estudiante de demostración deja de entrar
-     * cuando vence la tolerancia de un arranque anterior.
+     * cuando vence la tolerancia de un arranque anterior. En producción no se ejecuta.
      */
     private void asegurarPractica() {
         usuarios.findByEmailIgnoreCase("docente@psicosim.edu").ifPresent(docente ->

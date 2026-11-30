@@ -101,9 +101,17 @@ export function resumenPorCriterio(filas: FilaResultado[]): CriterioResultado[] 
   return [...mapa.values()].map(c => ({ ...c, puntos: Math.round(c.puntos * 100) / 100, peso: Math.round(c.peso * 100) / 100 }));
 }
 
-/** Nivel de la nota (sobre 5,0): alto desde 4,0, medio desde 3,0, bajo por debajo. */
-export function nivelDeNota(nota: number): 'alto' | 'medio' | 'bajo' {
-  return nota >= 4 ? 'alto' : nota >= 3 ? 'medio' : 'bajo';
+/** Misma escala que el reporte: Bajo hasta 2,9, Básico desde 3,0, Alto desde 4,0, Superior desde 4,6. Sin nota no hay nivel. */
+export type NivelNota = 'Bajo' | 'Básico' | 'Alto' | 'Superior';
+
+export function nivelDeNota(nota: number): NivelNota;
+export function nivelDeNota(nota: number | null): NivelNota | '—';
+export function nivelDeNota(nota: number | null): NivelNota | '—' {
+  if (nota == null) return '—';
+  if (nota >= 4.6) return 'Superior';
+  if (nota >= 4) return 'Alto';
+  if (nota >= 3) return 'Básico';
+  return 'Bajo';
 }
 
 /** Lo que devuelve el backend del intento del estudiante (solo los campos que usa la pantalla). */
