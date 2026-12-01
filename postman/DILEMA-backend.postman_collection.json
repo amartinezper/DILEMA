@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "DILEMA — pruebas funcionales del backend",
-    "description": "Recorre el API de main (http://localhost:8080/api) con administración, docente y estudiante.\n\nImporta este archivo y ejecútalo con el Collection Runner, de arriba a abajo, en una sola corrida. El orden importa: cada petición guarda el id que usa la siguiente.\n\nLa primera petición genera un sello de tiempo, así que se puede correr otra vez sin chocar con correos ni grupos anteriores.\n\nCuentas de la semilla: admin@psicosim.edu / admin123 y docente@psicosim.edu / docente123. El estudiante de la prueba lo matricula el docente durante la corrida.\n\nEl backend tiene que estar levantado. Si corre en Docker, las fechas se envían en UTC, que es el reloj del contenedor.\n\nDeja en paz el caso de estudio inicial y el código DILEMA-2026. Esta colección crea su propio caso, grupo y convocatoria.",
+    "description": "Recorre el API de main (http://localhost:8080/api) con administración, docente y estudiante.\n\nImporta este archivo y ejecútalo con el Collection Runner, de arriba a abajo, en una sola corrida. El orden importa: cada petición guarda el id que usa la siguiente.\n\nLa primera petición genera un sello de tiempo, así que se puede correr otra vez sin chocar con correos ni grupos anteriores.\n\nCuentas de la semilla: admin@psicosim.edu / admin123 y docente@psicosim.edu / docente123. Los estudiantes de la prueba los da de alta la administración, sin contraseña, y el docente con permiso de espacios los asigna al grupo durante la corrida.\n\nEl backend tiene que estar levantado. Si corre en Docker, las fechas se envían en UTC, que es el reloj del contenedor.\n\nDeja en paz el caso de estudio inicial y el código DILEMA-2026. Esta colección crea su propio caso, grupo y convocatoria.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -32,7 +32,8 @@
                   "const sello = String(Date.now());",
                   "pm.collectionVariables.set(\"sello\", sello);",
                   "pm.collectionVariables.set(\"emailEstudiante\", \"postman\" + sello + \"@psicosim.edu\");",
-                  "pm.collectionVariables.set(\"emailExtra\", \"extra\" + sello + \"@psicosim.edu\");"
+                  "pm.collectionVariables.set(\"emailExtra\", \"extra\" + sello + \"@psicosim.edu\");",
+                  "pm.collectionVariables.set(\"emailAusente\", \"ausente\" + sello + \"@psicosim.edu\");"
                 ]
               }
             },
@@ -104,7 +105,8 @@
                   "  pm.expect(cuerpo.sesionId).to.eql(null);",
                   "  pm.expect(cuerpo.token).to.be.a(\"string\").and.not.empty;",
                   "});",
-                  "pm.collectionVariables.set(\"tokenAdmin\", cuerpo.token);"
+                  "pm.collectionVariables.set(\"tokenAdmin\", cuerpo.token);",
+                  "pm.collectionVariables.set(\"adminId\", String(cuerpo.usuario.id));"
                 ]
               }
             }
@@ -235,6 +237,82 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(cuerpo.email).to.eql(\"docente@psicosim.edu\");",
                   "  pm.expect(cuerpo.rol).to.eql(\"PROFESOR\");",
+                  "});",
+                  "pm.collectionVariables.set(\"nombreDocente\", cuerpo.nombre);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Actualizar mi perfil",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/perfil",
+            "description": "Envía el mismo nombre y correo, sin clave nueva. La cuenta de la semilla no cambia.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreDocente}}\",\n  \"email\": \"docente@psicosim.edu\",\n  \"claveActual\": \"\",\n  \"claveNueva\": \"\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.email).to.eql(\"docente@psicosim.edu\");",
+                  "  pm.expect(cuerpo.nombre).to.eql(pm.collectionVariables.get(\"nombreDocente\"));",
+                  "  pm.expect(cuerpo.rol).to.eql(\"PROFESOR\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Perfil con clave actual incorrecta",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/perfil",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"{{nombreDocente}}\",\n  \"email\": \"docente@psicosim.edu\",\n  \"claveActual\": \"no-es-la-clave\",\n  \"claveNueva\": \"otraClave1\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"La contraseña actual no coincide.\");",
                   "});"
                 ]
               }
@@ -344,7 +422,7 @@
           ]
         },
         {
-          "name": "La administración no matricula estudiantes",
+          "name": "La administración no crea estudiantes con contraseña",
           "request": {
             "method": "POST",
             "header": [
@@ -372,7 +450,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"El docente registra y matricula a los estudiantes.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"El estudiante se da de alta sin contraseña, en su propia lista.\");",
                   "});"
                 ]
               }
@@ -411,6 +489,185 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(cuerpo.rol).to.eql(\"PROFESOR\");",
                   "  pm.expect(cuerpo.permisos).to.eql([\"VISUALIZAR\"]);",
+                  "});",
+                  "pm.collectionVariables.set(\"docenteNuevoId\", String(cuerpo.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ver la cuenta creada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/usuarios/{{docenteNuevoId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.id).to.eql(Number(pm.collectionVariables.get(\"docenteNuevoId\")));",
+                  "  pm.expect(cuerpo.email).to.eql(\"docente\" + pm.collectionVariables.get(\"sello\") + \"@psicosim.edu\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Corregir la cuenta creada",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/usuarios/{{docenteNuevoId}}",
+            "description": "Corrige el nombre sin tocar la clave. El rol y los permisos se conservan.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Docente Postman corregido\",\n  \"email\": \"docente{{sello}}@psicosim.edu\",\n  \"clave\": \"\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.nombre).to.eql(\"Docente Postman corregido\");",
+                  "  pm.expect(cuerpo.rol).to.eql(\"PROFESOR\");",
+                  "  pm.expect(cuerpo.permisos).to.eql([\"VISUALIZAR\"]);",
+                  "  pm.expect(cuerpo.activo).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Corregir con un correo ocupado",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/usuarios/{{docenteNuevoId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Docente Postman corregido\",\n  \"email\": \"docente@psicosim.edu\",\n  \"clave\": \"\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Ya existe una cuenta con ese correo.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Desactivar la cuenta creada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/usuarios/{{docenteNuevoId}}/activo",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().activo).to.eql(false);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "La administración no se desactiva a sí misma",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/usuarios/{{adminId}}/activo",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"activo\": false}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No puedes desactivar tu propia cuenta.\");",
                   "});"
                 ]
               }
@@ -444,7 +701,163 @@
           ]
         },
         {
-          "name": "Auditoría",
+          "name": "Dar de alta estudiante",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/estudiantes",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante Postman\",\n  \"email\": \"{{emailEstudiante}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.rol).to.eql(\"ESTUDIANTE\");",
+                  "  pm.expect(cuerpo.email).to.eql(pm.collectionVariables.get(\"emailEstudiante\"));",
+                  "  pm.expect(cuerpo.permisos).to.eql([]);",
+                  "  pm.expect(cuerpo.activo).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dar de alta un segundo estudiante",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/estudiantes",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante extra\",\n  \"email\": \"{{emailExtra}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.rol).to.eql(\"ESTUDIANTE\");",
+                  "  pm.expect(cuerpo.email).to.eql(pm.collectionVariables.get(\"emailExtra\"));",
+                  "  pm.expect(cuerpo.permisos).to.eql([]);",
+                  "  pm.expect(cuerpo.activo).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dar de alta estudiante ausente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/estudiantes",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante ausente\",\n  \"email\": \"{{emailAusente}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const cuerpo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(cuerpo.rol).to.eql(\"ESTUDIANTE\");",
+                  "  pm.expect(cuerpo.email).to.eql(pm.collectionVariables.get(\"emailAusente\"));",
+                  "  pm.expect(cuerpo.permisos).to.eql([]);",
+                  "  pm.expect(cuerpo.activo).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dar de alta un correo repetido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/estudiantes",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Estudiante Postman\",\n  \"email\": \"{{emailEstudiante}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Ya existe una cuenta con ese correo.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar estudiantes",
           "request": {
             "method": "GET",
             "header": [
@@ -453,8 +866,8 @@
                 "value": "Bearer {{tokenAdmin}}"
               }
             ],
-            "url": "{{baseUrl}}/api/admin/auditoria",
-            "description": "El endpoint existe y responde. Hoy la lista sale vacía."
+            "url": "{{baseUrl}}/api/admin/estudiantes",
+            "description": ""
           },
           "event": [
             {
@@ -462,9 +875,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"responde lista vacía\", function () {",
+                  "const lista = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
                   "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.eql([]);",
+                  "  pm.expect(lista.every(u => u.rol === \"ESTUDIANTE\")).to.eql(true);",
+                  "  pm.expect(lista.some(u => u.email === pm.collectionVariables.get(\"emailEstudiante\"))).to.eql(true);",
                   "});"
                 ]
               }
@@ -703,7 +1118,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-09: un borrador no se despublica.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Este caso todavía es un borrador, así que no está publicado.\");",
                   "});"
                 ]
               }
@@ -731,7 +1146,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-09: un borrador no se archiva. Primero se publica.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Para archivar el caso, primero publícalo.\");",
                   "});"
                 ]
               }
@@ -787,7 +1202,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-09: el caso ya está publicado.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Este caso ya está publicado.\");",
                   "});"
                 ]
               }
@@ -997,7 +1412,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-09: el caso ya está archivado.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Este caso ya está archivado.\");",
                   "});"
                 ]
               }
@@ -1033,7 +1448,74 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-09: solo se edita un caso en borrador.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Solo puedes editar un caso que esté en borrador. Si ya está publicado o archivado, no se modifica.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear caso incompleto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos",
+            "description": "El borrador se guarda aunque tenga tiempo en cero, una opción sin texto y ninguna correcta.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Caso incompleto {{sello}}\",\n  \"desarrolloSituacional\": \"El grupo debe acordar cómo abrir la conversación.\",\n  \"contexto\": \"Práctica en el aula.\",\n  \"tiempoEstimadoMin\": 0,\n  \"repartoRubrica\": \"PONDERADA\",\n  \"bloques\": [\n    {\n      \"nombre\": \"Encuadre\",\n      \"contexto\": \"El grupo acaba de llegar.\",\n      \"preguntas\": [\n        {\n          \"enunciado\": \"¿Cuál es el primer paso?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Encuadre ético\",\n          \"peso\": 5.0,\n          \"opciones\": [\n            {\n              \"texto\": \"\",\n              \"correcta\": false,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"personajes\": [],\n  \"rubrica\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const caso = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(caso.estado).to.eql(\"BORRADOR\");",
+                  "  pm.expect(caso.tiempoEstimadoMin).to.eql(0);",
+                  "});",
+                  "pm.collectionVariables.set(\"casoIncompletoId\", String(caso.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publicar caso incompleto",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos/{{casoIncompletoId}}/publicar",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede publicar el caso. El tiempo estimado debe ser mayor que cero. Cada pregunta debe tener exactamente una opción correcta. 1 opción necesita texto, la explicación y el fundamento.\");",
                   "});"
                 ]
               }
@@ -1123,6 +1605,44 @@
           ]
         },
         {
+          "name": "Editar grupo",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/grupos/{{grupoId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Grupo {{sello}} editado\",\n  \"espacioAcademico\": \"2026-I\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const grupo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(grupo.id).to.eql(Number(pm.collectionVariables.get(\"grupoId\")));",
+                  "  pm.expect(grupo.nombre).to.eql(\"Grupo \" + pm.collectionVariables.get(\"sello\") + \" editado\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Listar mis grupos",
           "request": {
             "method": "GET",
@@ -1146,6 +1666,69 @@
                   "  const id = Number(pm.collectionVariables.get(\"grupoId\"));",
                   "  pm.expect(pm.response.json().some(g => g.id === id)).to.eql(true);",
                   "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear grupo temporal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/grupos",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Grupo temporal {{sello}}\",\n  \"espacioAcademico\": \"2026-I\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const grupo = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(grupo.estudiantes).to.eql([]);",
+                  "});",
+                  "pm.collectionVariables.set(\"grupoTemporalId\", String(grupo.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Borrar grupo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/grupos/{{grupoTemporalId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", function () { pm.response.to.have.status(200); });"
                 ]
               }
             }
@@ -1181,6 +1764,71 @@
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
                   "  pm.expect(pm.response.json().mensaje).to.eql(\"Indica un correo institucional válido.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Asignar a alguien sin alta",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/grupos/{{grupoId}}/estudiantes",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Sin alta\",\n  \"email\": \"sinalta{{sello}}@psicosim.edu\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Ese estudiante no está dado de alta. La administración debe matricularlo.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Estudiantes activos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/estudiantes",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const lista = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(lista.some(e => e.email === pm.collectionVariables.get(\"emailEstudiante\"))).to.eql(true);",
                   "});"
                 ]
               }
@@ -1375,7 +2023,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"INV-17: el caso debe estar publicado para agendarlo.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Solo puedes programar un caso que ya esté publicado.\");",
                   "});"
                 ]
               }
@@ -1411,7 +2059,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-18: el tiempo máximo no puede superar el estimado del caso.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"El tiempo de la sesión no puede ser mayor que el tiempo estimado del caso.\");",
                   "});"
                 ]
               }
@@ -1455,6 +2103,45 @@
                   "});",
                   "pm.collectionVariables.set(\"sesionId\", String(sesion.id));",
                   "pm.collectionVariables.set(\"codigo\", sesion.codigo);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reprogramar convocatoria",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/sesiones/{{sesionId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"casoId\": {{casoId}},\n  \"grupoId\": {{grupoId}},\n  \"inicio\": \"{{inicio}}\",\n  \"fin\": \"{{fin}}\",\n  \"tiempoMaxMin\": 30,\n  \"toleranciaMin\": 180,\n  \"lugar\": \"Aula 4\",\n  \"mensaje\": \"Convocatoria de la prueba funcional, reprogramada.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const sesion = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(sesion.estado).to.eql(\"SIN_INICIAR\");",
+                  "  pm.expect(sesion.lugar).to.eql(\"Aula 4\");",
+                  "  pm.expect(sesion.codigo).to.eql(pm.collectionVariables.get(\"codigo\"));",
+                  "});"
                 ]
               }
             }
@@ -1570,7 +2257,71 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-19: solo se inicia una sesión sin iniciar.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Solo puedes abrir una sesión que todavía no ha comenzado.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reprogramar en curso",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/sesiones/{{sesionId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"casoId\": {{casoId}},\n  \"grupoId\": {{grupoId}},\n  \"inicio\": \"{{inicio}}\",\n  \"fin\": \"{{fin}}\",\n  \"tiempoMaxMin\": 30,\n  \"toleranciaMin\": 180,\n  \"lugar\": \"Aula 4\",\n  \"mensaje\": \"Convocatoria de la prueba funcional, reprogramada.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Solo se puede editar una convocatoria que todavía no inicia.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Borrar grupo con sesión en curso",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/grupos/{{grupoId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede borrar un grupo con una sesión en curso.\");",
                   "});"
                 ]
               }
@@ -1598,7 +2349,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-15: la sesión no tiene participaciones.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Esta sesión todavía no tiene participaciones para revisar.\");",
                   "});"
                 ]
               }
@@ -1998,7 +2749,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-26: la valoración general solo se registra cuando la participación finalizó.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"La valoración del docente se escribe cuando el estudiante ya terminó el intento.\");",
                   "});"
                 ]
               }
@@ -2175,38 +2926,6 @@
           ]
         },
         {
-          "name": "Reporte CSV fijo",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{tokenDocente}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/docente/sesiones/{{sesionId}}/reporte.csv",
-            "description": ""
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"el CSV trae el intento completo en nivel superior\", function () {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"reporte-sesion-\");",
-                  "  const texto = pm.response.text();",
-                  "  pm.expect(texto).to.include(\"estudiante,estado,puntaje,aciertos,totalPreguntas,nivel,valoracionGeneral\");",
-                  "  pm.expect(texto).to.include(\"COMPLETA,5.0,1,1,SUPERIOR\");",
-                  "  pm.expect(texto).to.include(\"Estudiante Postman\");",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
           "name": "Reporte CSV por formato",
           "request": {
             "method": "GET",
@@ -2229,6 +2948,13 @@
                   "  pm.response.to.have.status(200);",
                   "  pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/csv\");",
                   "  pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\".csv\");",
+                  "});",
+                  "pm.test(\"el CSV trae el intento completo en nivel superior\", function () {",
+                  "  pm.expect(pm.response.headers.get(\"Content-Disposition\")).to.include(\"reporte-sesion-\");",
+                  "  const texto = pm.response.text();",
+                  "  pm.expect(texto).to.include(\"estudiante,estado,puntaje,aciertos,totalPreguntas,nivel,valoracionGeneral\");",
+                  "  pm.expect(texto).to.include(\"COMPLETA,5.0,1,1,SUPERIOR\");",
+                  "  pm.expect(texto).to.include(\"Estudiante Postman\");",
                   "});"
                 ]
               }
@@ -2314,7 +3040,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-16: el formato debe ser pdf, xlsx o csv.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"El reporte solo se puede descargar en PDF, Excel o CSV.\");",
                   "});"
                 ]
               }
@@ -2445,6 +3171,34 @@
           ]
         },
         {
+          "name": "Autorizar la misma repetición otra vez",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/participaciones/{{participacionId}}/repeticion",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Ese intento ya tiene permiso para repetirse.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Abrir el segundo intento",
           "request": {
             "method": "POST",
@@ -2531,15 +3285,6 @@
             }
           },
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.collectionVariables.set(\"emailAusente\", \"ausente\" + pm.collectionVariables.get(\"sello\") + \"@psicosim.edu\");"
-                ]
-              }
-            },
             {
               "listen": "test",
               "script": {
@@ -2745,7 +3490,7 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-25: la sesión ya finalizó y no admite participación.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Esta sesión ya finalizó, así que ya no puedes participar.\");",
                   "});"
                 ]
               }
@@ -2773,7 +3518,91 @@
                 "exec": [
                   "pm.test(\"responde 400\", function () {",
                   "  pm.response.to.have.status(400);",
-                  "  pm.expect(pm.response.json().mensaje).to.eql(\"RF-19: una sesión finalizada no admite operaciones.\");",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"Esta sesión ya finalizó y no se puede volver a abrir ni a cerrar.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Autorizar repetición con la sesión cerrada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/participaciones/{{participacionId}}/repeticion",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede autorizar otro intento porque la sesión no está en curso.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Habilitar intento al ausente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/participaciones/{{ausenteParticipacionId}}/repeticion",
+            "description": "La ausencia solo existe con la sesión cerrada. El docente le habilita un intento sin reabrirla."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "El ausente entra con la sesión cerrada",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAusente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/estudiante/sesiones/{{sesionId}}/participaciones",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const juego = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(juego.estado).to.eql(\"EN_CURSO\");",
+                  "  pm.expect(juego.id).to.not.eql(Number(pm.collectionVariables.get(\"ausenteParticipacionId\")));",
+                  "  pm.expect(juego.progreso).to.eql(0);",
                   "});"
                 ]
               }
