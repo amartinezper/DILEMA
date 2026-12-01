@@ -1521,6 +1521,275 @@
               }
             }
           ]
+        },
+        {
+          "name": "Crear caso con pesos que suman 4,0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos",
+            "description": "Rúbrica ponderada con dos preguntas de 2,0. Todo lo demás está completo.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Rúbrica suma 4 {{sello}}\",\n  \"desarrolloSituacional\": \"El grupo debe acordar cómo abrir la conversación.\",\n  \"contexto\": \"Práctica en el aula.\",\n  \"tiempoEstimadoMin\": 40,\n  \"repartoRubrica\": \"PONDERADA\",\n  \"bloques\": [\n    {\n      \"nombre\": \"Encuadre\",\n      \"contexto\": \"El grupo acaba de llegar.\",\n      \"preguntas\": [\n        {\n          \"enunciado\": \"¿Cuál es el primer paso?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Encuadre ético\",\n          \"peso\": 2.0,\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        },\n        {\n          \"enunciado\": \"¿Cómo sigues la conversación?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Escucha\",\n          \"peso\": 2.0,\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"personajes\": [],\n  \"rubrica\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const caso = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(caso.estado).to.eql(\"BORRADOR\");",
+                  "  pm.expect(caso.rubrica.map(c => c.peso)).to.eql([2, 2]);",
+                  "});",
+                  "pm.collectionVariables.set(\"casoSuma4Id\", String(caso.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publicar caso con pesos que suman 4,0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos/{{casoSuma4Id}}/publicar",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede publicar el caso. Los pesos de la rúbrica deben sumar exactamente 5,0. Ahora suman 4.0.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear caso con criterio sin nombre",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos",
+            "description": "La única pregunta pesa 5,0 pero su criterio no tiene nombre.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Rúbrica sin criterio {{sello}}\",\n  \"desarrolloSituacional\": \"El grupo debe acordar cómo abrir la conversación.\",\n  \"contexto\": \"Práctica en el aula.\",\n  \"tiempoEstimadoMin\": 40,\n  \"repartoRubrica\": \"PONDERADA\",\n  \"bloques\": [\n    {\n      \"nombre\": \"Encuadre\",\n      \"contexto\": \"El grupo acaba de llegar.\",\n      \"preguntas\": [\n        {\n          \"enunciado\": \"¿Cuál es el primer paso?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"\",\n          \"peso\": 5.0,\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"personajes\": [],\n  \"rubrica\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const caso = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(caso.estado).to.eql(\"BORRADOR\");",
+                  "});",
+                  "pm.collectionVariables.set(\"casoSinCriterioId\", String(caso.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publicar caso con criterio sin nombre",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos/{{casoSinCriterioId}}/publicar",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede publicar el caso. Cada pregunta necesita el nombre del criterio y su peso en la rúbrica.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear caso con un peso de 6,0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos",
+            "description": "La única pregunta pesa 6,0. Fuera de rango y, por eso mismo, la suma tampoco es 5,0.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Rúbrica peso 6 {{sello}}\",\n  \"desarrolloSituacional\": \"El grupo debe acordar cómo abrir la conversación.\",\n  \"contexto\": \"Práctica en el aula.\",\n  \"tiempoEstimadoMin\": 40,\n  \"repartoRubrica\": \"PONDERADA\",\n  \"bloques\": [\n    {\n      \"nombre\": \"Encuadre\",\n      \"contexto\": \"El grupo acaba de llegar.\",\n      \"preguntas\": [\n        {\n          \"enunciado\": \"¿Cuál es el primer paso?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Encuadre ético\",\n          \"peso\": 6.0,\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"personajes\": [],\n  \"rubrica\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const caso = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(caso.estado).to.eql(\"BORRADOR\");",
+                  "});",
+                  "pm.collectionVariables.set(\"casoPeso6Id\", String(caso.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publicar caso con un peso de 6,0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos/{{casoPeso6Id}}/publicar",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().mensaje).to.eql(\"No se puede publicar el caso. Cada peso de la rúbrica está entre 0,0 y 5,0. Los pesos de la rúbrica deben sumar exactamente 5,0. Ahora suman 6.0.\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Crear caso equitativo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos",
+            "description": "Reparto equitativo con dos preguntas y sin pesos escritos: el servidor reparte 5,0.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Rúbrica equitativa {{sello}}\",\n  \"desarrolloSituacional\": \"El grupo debe acordar cómo abrir la conversación.\",\n  \"contexto\": \"Práctica en el aula.\",\n  \"tiempoEstimadoMin\": 40,\n  \"repartoRubrica\": \"EQUITATIVA\",\n  \"bloques\": [\n    {\n      \"nombre\": \"Encuadre\",\n      \"contexto\": \"El grupo acaba de llegar.\",\n      \"preguntas\": [\n        {\n          \"enunciado\": \"¿Cuál es el primer paso?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Encuadre ético\",\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        },\n        {\n          \"enunciado\": \"¿Cómo sigues la conversación?\",\n          \"pista\": \"Piensa en el permiso.\",\n          \"criterio\": \"Escucha\",\n          \"opciones\": [\n            {\n              \"texto\": \"Pedir permiso para conversar.\",\n              \"correcta\": true,\n              \"explicacion\": \"El permiso abre la relación.\",\n              \"fundamento\": \"El encuadre pide consentimiento.\"\n            },\n            {\n              \"texto\": \"Dar la instrucción de inmediato.\",\n              \"correcta\": false,\n              \"explicacion\": \"Saltarse el permiso concentra la voz.\",\n              \"fundamento\": \"Dirigir sin permiso desplaza al grupo.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"personajes\": [],\n  \"rubrica\": []\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const caso = pm.response.json();",
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(caso.estado).to.eql(\"BORRADOR\");",
+                  "  pm.expect(caso.repartoRubrica).to.eql(\"EQUITATIVA\");",
+                  "  const pesos = caso.bloques[0].preguntas.map(p => p.peso);",
+                  "  pm.expect(pesos).to.eql([2.5, 2.5]);",
+                  "  pm.expect(caso.rubrica.map(c => c.peso)).to.eql([2.5, 2.5]);",
+                  "});",
+                  "pm.collectionVariables.set(\"casoEquitativoId\", String(caso.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Publicar caso equitativo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenDocente}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/docente/casos/{{casoEquitativoId}}/publicar",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().estado).to.eql(\"PUBLICADO\");",
+                  "});"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
