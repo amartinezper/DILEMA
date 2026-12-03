@@ -9,6 +9,7 @@ import { AnimacionCatalogo, Gesto, elegirVersion } from './gestos';
 import { Asignacion, ElencoService, PersonajeCargado } from './elenco.service';
 import { personajesValidos } from './elenco';
 import { EscenaService, FondoElegido } from './escena.service';
+import { htmlATexto } from './guion';
 
 /** Caso tal como lo necesita la escena (sirve el Caso del docente y lo que recibe el estudiante). */
 export interface CasoNovela {
@@ -211,7 +212,7 @@ function actualizarSinFisica(vrm: PersonajeCargado['vrm'], dt: number): void {
       @if (mostrarDialogo()) {
         <div class="dialogo">
           @if (nombreDialogo()) { <span class="nombre">{{ nombreDialogo() }}</span> }
-          <p>{{ texto() ?? bloque().contexto }}</p>
+          <p>{{ textoDialogo() }}</p>
         </div>
       }
     </div>
@@ -270,6 +271,8 @@ export class EscenaNovelaComponent implements AfterViewInit, OnDestroy {
   readonly todos = input(false);
   readonly titulo = input<string | null>(null);
   readonly texto = input<string | null>(null);
+  /** En el reproductor ya viene plano; en el editor cae al contexto del escenario y hay que quitarle el HTML. */
+  readonly textoDialogo = computed(() => this.texto() ?? htmlATexto(this.bloque().contexto));
   readonly mostrarDialogo = input(true);
   readonly expresion = input('neutral');
   readonly nivel = input<NivelExpresion>('leve');

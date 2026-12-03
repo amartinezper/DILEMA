@@ -585,7 +585,7 @@ export class PanelEstudianteComponent {
               </dl>
             </article>
           </div>
-          @if (actual.contexto) { <article class="tarjeta"><h2>Contexto</h2><p>{{ actual.contexto }}</p></article> }
+          @if (actual.contexto) { <article class="tarjeta"><h2>Contexto</h2><div [innerHTML]="actual.contexto"></div></article> }
           <div [innerHTML]="actual.desarrollo"></div>
           @if (!plazoVencido(actual)) {
             <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
