@@ -9,12 +9,15 @@ import { MarcoDocenteComponent } from '../shared/marco-docente.component';
 import { MarcoEstudianteComponent } from '../shared/marco-estudiante.component';
 import { AuthService } from '../core/auth.service';
 import { BusquedaService } from '../core/busqueda.service';
-import { Aviso, OpcionJuego, PanelEstudiante, Participacion, PersonajeCaso, PreguntaJuego, Sesion, mensajeError } from '../core/api.service';
-import { NovelaReproductorComponent, CasoReproductor, OpcionElegida } from '../shared/novela/novela-reproductor.component';
+import { Aviso, OpcionJuego, PanelEstudiante, Participacion, PersonajeCaso, PreguntaJuego, Sesion, avisoPlazoVencido as textoPlazo, mensajeError } from '../core/api.service';
+import type { CasoReproductor, OpcionElegida } from '../shared/novela/novela-reproductor.component';
+import { NovelaReproductorComponent } from '../shared/novela/novela-reproductor.component';
 import { MusicaNovelaService } from '../shared/novela/musica-novela.service';
 import { ResultadosNovelaComponent } from '../shared/novela/resultados-novela.component';
 import { resultadosDeParticipacion } from '../shared/novela/resultados';
 import { EscenaService } from '../shared/novela/escena.service';
+import { PaginacionTablaComponent, paginaDe, paginaValida } from '../shared/paginacion-tabla.component';
+import { IconoComponent } from '../shared/icono.component';
 
 const enlaces = [
   { href: '/estudiante', texto: 'Casos asignados', exacto: true },
@@ -23,6 +26,14 @@ const enlaces = [
 
 /** Escena neutra del banco si no se puede leer escenas.json. */
 const FONDO_NEUTRO = '/escenas/oficina-institucional/1-dia.webp';
+
+/**
+ * Primer ingreso ya cerrado. Quien sigue en el intento, o tiene otro autorizado, todavía entra:
+ * el servidor solo aplica la tolerancia al primer ingreso.
+ */
+function ingresoCerrado(sesion: Sesion): boolean {
+  return sesion.estado === 'EN_CURSO' && !sesion.permiteIngreso && !sesion.participacionEstado && !sesion.repeticionAutorizada;
+}
 
 /** Id de la sesión con la que entró el estudiante (lo guarda AuthService al ingresar). */
 function sesionDelIngreso(): number | null {
@@ -80,178 +91,239 @@ function resumenDesarrollo(html: string, max = 200): string {
   return `${resumen} …`;
 }
 
+type FiltroDilema = 'todos' | 'pendientes' | 'en_curso' | 'finalizados';
+
 @Component({
   selector: 'app-panel-estudiante',
-  imports: [RouterLink, MarcoEstudianteComponent],
+  imports: [RouterLink, MarcoEstudianteComponent, PaginacionTablaComponent, IconoComponent],
   template: `
-    <app-marco-estudiante [activa]="seccion()" [sinLeer]="sinLeer()">
-        @if (seccion() === 'inicio') {
-          <section class="inicio-stats">
-            <article>
-              <span class="stat-icono juego">
-                <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="10" rx="4"/><path d="M8 13h4M10 11v4M16.2 12h.01M18.2 14h.01"/></svg>
-              </span>
-              <div>
-                <small>Dilemas Resueltos</small>
-                <strong>{{ finalizados() }}</strong>
-              </div>
-            </article>
-            <article>
-              <span class="stat-icono copa">
-                <svg viewBox="0 0 24 24"><path d="M8 5h8v4a4 4 0 0 1-8 0V5z"/><path d="M8 7H5.5A2.5 2.5 0 0 0 8 11M16 7h2.5A2.5 2.5 0 0 1 16 11"/><path d="M12 13v3M9 20h6M10 17h4"/></svg>
-              </span>
-              <div>
-                <small>Tu Puntaje</small>
-                <strong>{{ promedio() }} <em>/ 5,0</em></strong>
-              </div>
-            </article>
-          </section>
-        }
-
+    <app-marco-estudiante [activa]="seccion()" [sinLeer]="sinLeer()" [descripcion]="descripcionSeccion()"
+      [movilCompacto]="seccion() === 'dilemas'" [descripcionMovil]="seccion() === 'dilemas' ? 'Tus casos y tu avance en cada uno.' : ''">
         @if (error()) { <p class="error">{{ error() }}</p> }
 
         @if (seccion() === 'inicio') {
-          <div class="inicio-home">
+          <section class="dl-kpis" aria-label="Resumen">
+            <article class="dl-kpi">
+              <span class="dl-kpi-icono"><app-icono nombre="birrete" [tamano]="28" /></span>
+              <div><h2>Dilemas resueltos</h2><strong>{{ resueltos() }}</strong><span>de {{ asignados() }} asignados</span></div>
+            </article>
+            <article class="dl-kpi">
+              <span class="dl-kpi-icono"><app-icono nombre="trofeo" [tamano]="28" /></span>
+              <div><h2>Tu puntaje</h2><strong>{{ promedio() }}</strong><span><app-icono class="dl-kpi-estrella" nombre="estrella" [tamano]="14" /> Promedio sobre 5.0</span></div>
+            </article>
+            <article class="dl-kpi">
+              <span class="dl-kpi-icono"><app-icono nombre="check" [tamano]="28" /></span>
+              <div><h2>Pendientes</h2><strong>{{ pendientes() }}</strong><span>{{ enCurso() === 1 ? '1 en curso' : enCurso() + ' en curso' }}</span></div>
+            </article>
+          </section>
+
           <section class="inicio-fila">
             <article class="inicio-destacado">
               <div class="destacado-texto">
-                <p class="chip-estrella">★ Dilema Destacado</p>
+                <p class="chip-estrella"><app-icono nombre="estrella" [tamano]="18" /> Dilema destacado</p>
                 @if (destacado(); as caso) {
                   <h2>{{ caso.caso }}</h2>
-                  @if (caso.sensible) {
-                    <p class="destacado-sensible" role="note">⚠ {{ (caso.advertencia || '').trim() || 'Este caso trata temas sensibles.' }}</p>
-                  }
-                  @if (textoDestacado()) { <p>{{ textoDestacado() }}</p> }
-                  @if (caso.repeticionAutorizada || caso.participacionEstado === 'EN_CURSO' || !caso.participacionEstado) {
-                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">▶ Resolver Dilema</button>
+                  @if (textoDestacado()) { <p class="destacado-resumen">{{ textoDestacado() }}</p> }
+                  @if (plazoVencido(caso)) {
+                    <p class="sub claro">{{ avisoPlazoVencido }}</p>
+                  } @else if (caso.repeticionAutorizada || caso.participacionEstado === 'EN_CURSO' || !caso.participacionEstado) {
+                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">{{ caso.participacionEstado === 'EN_CURSO' ? 'Continuar' : 'Comenzar' }} <app-icono nombre="flecha" [tamano]="20" /></button>
                   } @else if (caso.participacionEstado === 'FINALIZADA' && caso.participacionId) {
-                    <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Ver resultados</a>
+                    <a class="btn-resolver" [routerLink]="['/estudiante/participacion', caso.participacionId]">Ver resultados <app-icono nombre="flecha" [tamano]="20" /></a>
                   } @else if (caso.estado === 'SIN_INICIAR') {
                     <p class="sub claro">Esperando a que el docente inicie la sesión.</p>
                   } @else if (caso.estado === 'FINALIZADO' && !caso.participacionId) {
                     <p class="sub claro">No participaste. Ausencia 0,0.</p>
+                  } @else if (caso.participacionEstado === 'AUSENTE') {
+                    <p class="sub claro">La sesión ya finalizó.</p>
                   } @else {
-                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">▶ Resolver Dilema</button>
+                    <button class="btn-resolver" type="button" (click)="iniciarCaso(caso)">Comenzar <app-icono nombre="flecha" [tamano]="20" /></button>
                   }
                 } @else if (panel()) {
                   <h2>Aún no tienes casos asignados</h2>
-                  <p>Cuando tu docente te convoque a una sesión, el caso aparecerá aquí.</p>
+                  <p class="destacado-resumen">Cuando tu docente te convoque a una sesión, el caso aparecerá aquí.</p>
                 }
               </div>
               <figure class="destacado-figura">
                 @if (fondoDestacado(); as fondo) {
                   <img [src]="fondo.ruta" [alt]="altDestacado()" />
                   @if (fondo.escenario) {
-                    <figcaption class="letrero-escena">Escena 1 · {{ fondo.escenario }}</figcaption>
+                    <figcaption class="letrero-escena"><app-icono nombre="play" [tamano]="20" /> <span>Escena 1 · {{ fondo.escenario }}</span></figcaption>
                   }
                 }
               </figure>
             </article>
 
             <article class="inicio-progreso">
-              <h3><span class="progreso-ico">📊</span> Tu Progreso</h3>
-              <div class="aro" [style.--p]="'' + progresoGeneral()">
+              <h3>Tu progreso</h3>
+              <div class="dl-aro" role="img" [attr.aria-label]="'Progreso: ' + progresoGeneral() + '% (' + resueltos() + ' de ' + asignados() + ' dilemas resueltos)'">
+                <svg viewBox="0 0 140 140" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="dl-aro-azul" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0" stop-color="#1a73ff"/><stop offset="1" stop-color="#0b50d8"/>
+                    </linearGradient>
+                  </defs>
+                  <circle cx="70" cy="70" r="58" fill="none" stroke="#e3edff" stroke-width="14"/>
+                  @if (progresoGeneral() > 0) {
+                    <circle cx="70" cy="70" r="58" fill="none" stroke="url(#dl-aro-azul)" stroke-width="14" stroke-linecap="round"
+                      pathLength="100" [attr.stroke-dasharray]="progresoGeneral() + ' 100'" transform="rotate(-90 70 70)"/>
+                  }
+                </svg>
                 <span>{{ progresoGeneral() }}%</span>
               </div>
-              <p class="nivel">★ {{ nivel() }}</p>
-              <p class="progreso-tip">{{ mensajeProgreso() }}</p>
+              <p class="nivel"><app-icono nombre="sube" [tamano]="18" /> {{ nivel() }}</p>
+              <div class="dl-progreso-tip">
+                <app-icono class="dl-progreso-trofeo" nombre="trofeo" [tamano]="22" />
+                <p>Revisa tus resultados y sigue con los demás casos en Mis dilemas.</p>
+                <a class="dl-progreso-ir" [routerLink]="['/estudiante']" [queryParams]="{ vista: 'dilemas' }" aria-label="Ir a Mis dilemas">
+                  <app-icono nombre="flecha" [tamano]="20" />
+                </a>
+              </div>
             </article>
           </section>
-
-          </div>
         }
 
         @if (seccion() === 'dilemas') {
-          <section class="inicio-lista">
-            <h2>Mis Dilemas</h2>
-            <div class="rejilla-casos">
-              @for (sesion of listaSeccion(); track sesion.id; let i = $index) {
-                <article class="curso">
-                  <div class="franja" [attr.data-tono]="i % 3"></div>
-                  <span class="estado-pill">{{ etiqueta(sesion) }}</span>
-                  <h3>{{ sesion.caso }}</h3>
-                  <p class="sub">{{ sesion.grupo }} · {{ sesion.espacio }}</p>
-                  @if (sesion.nota != null) { <p class="sub">Puntaje {{ sesion.nota }} / 5,0</p> }
-                  @if (sesion.repeticionAutorizada) { <p class="sub">El docente autorizó un nuevo intento.</p> }
-                  <div class="progreso"><div [style.width.%]="barra(sesion)"></div></div>
-                  <small class="avance">{{ barra(sesion) }}% de avance</small>
-                  <div class="curso-acciones">
-                    @if (sesion.repeticionAutorizada || sesion.participacionEstado === 'EN_CURSO' || !sesion.participacionEstado) {
-                      <button class="btn-oscuro" type="button" (click)="iniciarCaso(sesion)">Ingresar al caso</button>
-                    } @else if (sesion.participacionEstado === 'FINALIZADA' && sesion.participacionId) {
-                      <a class="btn-suave" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Ver resultados</a>
-                    } @else if (sesion.estado === 'SIN_INICIAR') {
-                      <p class="sub">Esperando a que el docente inicie la sesión.</p>
-                    } @else if (sesion.estado === 'FINALIZADO' && !sesion.participacionId) {
-                      <p class="sub">No participaste. Ausencia 0,0.</p>
-                    } @else {
-                      <button class="btn-oscuro" type="button" (click)="iniciarCaso(sesion)">Ingresar al caso</button>
-                    }
-                  </div>
-                </article>
-              } @empty { <p class="sub">No hay casos en esta vista.</p> }
+          <div class="adm-herramientas md-herramientas">
+            <div class="adm-filtros" role="group" aria-label="Filtrar dilemas">
+              @for (f of filtrosDilemas; track f.id) {
+                <button type="button" class="adm-filtro" [class.activo]="filtroDilemas() === f.id" [attr.aria-pressed]="filtroDilemas() === f.id"
+                  (click)="filtroDilemas.set(f.id); paginaDilemas.set(1)">{{ f.texto }} <span class="md-cuenta">{{ cuantosDilemas(f.id) }}</span></button>
+              }
             </div>
-          </section>
+            <div class="adm-barra">
+              <label class="adm-buscar">
+                <app-icono nombre="buscar" [tamano]="20" />
+                <span class="solo-lector">Buscar dilema</span>
+                <input type="search" placeholder="Buscar caso o grupo" [value]="busquedaDilemas()" (input)="busquedaDilemas.set(valorCampo($event)); paginaDilemas.set(1)" />
+              </label>
+              <label class="adm-orden">
+                <span class="solo-lector">Ordenar</span>
+                <select [value]="ordenDilemas()" (change)="ordenDilemas.set(valorCampo($event)); paginaDilemas.set(1)">
+                  <option value="recientes">Más recientes</option>
+                  <option value="nombre">Nombre A–Z</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <article class="adm-tarjeta adm-tabla-tarjeta">
+            <div class="adm-tabla-caja">
+              <table class="adm-tabla tabla-movil">
+                <thead>
+                  <tr><th scope="col">Caso</th><th scope="col">Estado</th><th scope="col">Avance</th><th scope="col">Puntaje</th><th scope="col" class="derecha">Acción</th></tr>
+                </thead>
+                <tbody>
+                  @for (sesion of dilemasPagina(); track sesion.id) {
+                    <tr class="tm-tocable" (click)="tocarFila($event)">
+                      <td class="tm-principal"><div class="adm-celda-doble"><strong>{{ sesion.caso }}</strong><small>{{ sesion.grupo }} · {{ sesion.espacio }}</small></div></td>
+                      <td class="tm-estado"><span class="adm-estado-pill" [attr.data-estado]="sesion.participacionEstado ?? 'PENDIENTE'">{{ etiqueta(sesion) }}</span></td>
+                      <td class="tm-oculto"><span class="adm-avance"><span class="adm-avance-barra"><i [style.width.%]="barra(sesion)"></i></span>{{ barra(sesion) }}%</span></td>
+                      <td class="tm-dato" [class.tm-oculto]="sesion.nota == null">
+                        <span class="solo-pc">{{ sesion.nota != null ? sesion.nota + ' / 5,0' : '—' }}</span>
+                        @if (sesion.nota != null) { <span class="solo-movil">Puntaje <b>{{ notaMovil(sesion.nota) }}</b> / 5,0</span> }
+                      </td>
+                      <td class="derecha tm-accion">
+                        @if (plazoVencido(sesion)) {
+                          <span class="gris">{{ avisoPlazoVencido }}</span>
+                        } @else if (sesion.repeticionAutorizada || sesion.participacionEstado === 'EN_CURSO' || !sesion.participacionEstado) {
+                          <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
+                        } @else if (sesion.participacionEstado === 'FINALIZADA' && sesion.participacionId) {
+                          <a class="adm-enlace" [routerLink]="['/estudiante/participacion', sesion.participacionId]">Ver resultados <span aria-hidden="true">›</span></a>
+                        } @else if (sesion.estado === 'SIN_INICIAR') {
+                          <span class="gris">Esperando inicio</span>
+                        } @else if (sesion.estado === 'FINALIZADO' && !sesion.participacionId) {
+                          <span class="gris">No participaste</span>
+                        } @else if (sesion.participacionEstado === 'AUSENTE') {
+                          <span class="gris">La sesión ya finalizó.</span>
+                        } @else {
+                          <button class="adm-enlace" type="button" (click)="iniciarCaso(sesion)">Ingresar<span class="solo-pc"> al caso</span> <span aria-hidden="true">›</span></button>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="adm-vacio"><span class="solo-pc">No hay casos en esta vista.</span><span class="solo-movil">{{ vacioDilemas() }}</span></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-paginacion-tabla [total]="dilemasFiltrados().length" [pagina]="paginaDilemasActual()" (cambiar)="paginaDilemas.set($event)" />
+          </article>
         }
 
         @if (seccion() === 'avisos') {
-          <section class="inicio-lista">
-            <div class="tarjeta-cabeza">
-              <h2>Avisos</h2>
+          <div class="adm-herramientas">
+            <div class="adm-filtros" role="group" aria-label="Filtrar avisos">
+              <button type="button" class="adm-filtro" [class.activo]="!soloNoLeidos()" [attr.aria-pressed]="!soloNoLeidos()"
+                (click)="soloNoLeidos.set(false); paginaAvisos.set(1)">Todos <span>({{ avisos().length }})</span></button>
+              <button type="button" class="adm-filtro" [class.activo]="soloNoLeidos()" [attr.aria-pressed]="soloNoLeidos()"
+                (click)="soloNoLeidos.set(true); paginaAvisos.set(1)">Sin leer <span>({{ sinLeer() }})</span></button>
+            </div>
+            <div class="adm-barra">
+              <label class="adm-fecha">
+                <span class="solo-lector">Fecha</span>
+                <input type="date" [value]="diaFiltro()" (input)="diaFiltro.set(valorFecha($event)); paginaAvisos.set(1)" />
+              </label>
               @if (sinLeer()) {
-                <button class="btn-oscuro" type="button" (click)="marcarAvisos()">Marcar como leídos</button>
+                <button class="adm-boton-contorno" type="button" (click)="marcarAvisos()">Marcar como leídos</button>
               }
             </div>
-            <div class="aviso-filtros">
-              <button class="btn-suave" type="button" [attr.aria-pressed]="soloNoLeidos()" (click)="soloNoLeidos.set(!soloNoLeidos())">Sin leer</button>
-              <label class="field">
-                <span>Fecha</span>
-                <input type="date" [value]="diaFiltro()" (input)="diaFiltro.set(valorFecha($event))" />
-              </label>
+          </div>
+          <article class="adm-tarjeta adm-tabla-tarjeta">
+            <div class="adm-tabla-caja">
+              <table class="adm-tabla">
+                <thead>
+                  <tr><th scope="col">Fecha</th><th scope="col">Canal</th><th scope="col">Aviso</th><th scope="col">Estado</th></tr>
+                </thead>
+                <tbody>
+                  @for (aviso of avisosPagina(); track aviso.id) {
+                    <tr>
+                      <td class="gris">{{ fechaAviso(aviso.fecha) }}</td>
+                      <td class="gris">{{ canalAviso(aviso.canal) }}</td>
+                      <td class="adm-celda-texto"><div class="adm-celda-doble"><strong>{{ aviso.titulo }}</strong><small>{{ aviso.cuerpo }}</small></div></td>
+                      <td><span class="adm-estado-pill" [attr.data-estado]="aviso.leida ? 'LEIDO' : 'SIN_LEER'">{{ aviso.leida ? 'Leído' : 'Sin leer' }}</span></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="4" class="adm-vacio">{{ avisos().length ? 'No hay avisos con ese criterio.' : 'No hay avisos todavía.' }}</td></tr>
+                  }
+                </tbody>
+              </table>
             </div>
-            @if (!avisos().length) {
-              <p class="sub">No hay avisos todavía.</p>
-            } @else {
-              @for (aviso of avisosVisibles(); track aviso.id; let i = $index) {
-                <article class="aviso-card" [class.sin-leer]="!aviso.leida">
-                  <span class="punto" [attr.data-tono]="i % 3"></span>
-                  <div>
-                    <div class="aviso-meta">
-                      <span class="aviso-canal">{{ aviso.canal }}</span>
-                      <span>{{ fechaAviso(aviso.fecha) }}</span>
-                      @if (!aviso.leida) { <em class="aviso-pill">Sin leer</em> }
-                    </div>
-                    <h3>{{ aviso.titulo }}</h3>
-                    <p class="sub">{{ aviso.cuerpo }}</p>
-                  </div>
-                </article>
-              } @empty { <p class="sub">No hay avisos con ese criterio.</p> }
-            }
-          </section>
+            <app-paginacion-tabla [total]="avisosVisibles().length" [pagina]="paginaAvisosActual()" (cambiar)="paginaAvisos.set($event)" />
+          </article>
         }
 
         @if (seccion() === 'perfil') {
-          <section class="inicio-perfil">
-            <div class="perfil-cabeza">
-              <span class="inicio-avatar">{{ iniciales() }}</span>
-              <div>
-                <h2>{{ nombreCompleto() }}</h2>
-                <p class="sub">{{ auth.usuario()?.email }}</p>
-                <p class="sub">Estudiante</p>
+          <article class="adm-tarjeta adm-perfil">
+            <span class="adm-iniciales adm-iniciales-grande" aria-hidden="true">{{ iniciales() }}</span>
+            <div>
+              <h2>{{ nombreCompleto() }}</h2>
+              <p class="adm-dato">{{ auth.usuario()?.email }}</p>
+              <p class="adm-dato">Estudiante</p>
+            </div>
+          </article>
+          <section class="adm-dos">
+            <article class="adm-tarjeta">
+              <div class="adm-cabeza"><h2>Tu avance</h2></div>
+              <div class="adm-cifras">
+                <div><small>Resueltos</small><strong>{{ resueltos() }}</strong></div>
+                <div><small>Puntaje</small><strong>{{ promedio() }}</strong></div>
+                <div><small>Avisos sin leer</small><strong>{{ sinLeer() }}</strong></div>
               </div>
-            </div>
-            <div class="perfil-kpis">
-              <article><small>Resueltos</small><strong>{{ finalizados() }}</strong></article>
-              <article><small>Puntaje</small><strong>{{ promedio() }}</strong><span class="sub">sobre 5,0</span></article>
-              <article><small>Avisos</small><strong>{{ sinLeer() }}</strong><span class="sub">sin leer</span></article>
-            </div>
-            <h3>Convocatorias</h3>
-            @for (sesion of (panel()?.sesiones ?? []).slice(0, 5); track sesion.id) {
-              <article class="perfil-caso">
-                <strong>{{ sesion.caso }}</strong>
-                <p class="sub">{{ etiqueta(sesion) }} · {{ sesion.grupo }}@if (sesion.nota != null) { · {{ sesion.nota }} / 5,0 }</p>
-              </article>
-            } @empty { <p class="sub">Aún no tienes convocatorias.</p> }
+            </article>
+            <article class="adm-tarjeta">
+              <div class="adm-cabeza">
+                <h2>Convocatorias</h2>
+                <a class="adm-enlace" [routerLink]="['/estudiante']" [queryParams]="{ vista: 'dilemas' }">Ver todas <span aria-hidden="true">›</span></a>
+              </div>
+              <ul class="adm-lista">
+                @for (sesion of (panel()?.sesiones ?? []).slice(0, 5); track sesion.id) {
+                  <li class="adm-fila">
+                    <span class="adm-fila-texto"><strong>{{ sesion.caso }}</strong><small>{{ sesion.grupo }}@if (sesion.nota != null) { · {{ sesion.nota }} / 5,0 }</small></span>
+                    <span class="adm-estado-pill" [attr.data-estado]="sesion.participacionEstado ?? 'PENDIENTE'">{{ etiqueta(sesion) }}</span>
+                  </li>
+                } @empty { <li class="adm-vacio">Aún no tienes convocatorias.</li> }
+              </ul>
+            </article>
           </section>
         }
     </app-marco-estudiante>
@@ -259,6 +331,8 @@ function resumenDesarrollo(html: string, max = 200): string {
 })
 export class PanelEstudianteComponent {
   enlaces = enlaces;
+  readonly plazoVencido = ingresoCerrado;
+  readonly avisoPlazoVencido = textoPlazo;
   private http = inject(HttpClient);
   private router = inject(Router);
   auth = inject(AuthService);
@@ -269,6 +343,58 @@ export class PanelEstudianteComponent {
   seccion = signal<'inicio' | 'dilemas' | 'avisos' | 'perfil'>('inicio');
   soloNoLeidos = signal(false);
   diaFiltro = signal('');
+  /** Mis dilemas: filtro, búsqueda, orden y página (sobre TODA la lista; la página solo corta lo que se ve). */
+  readonly filtrosDilemas: { id: FiltroDilema; texto: string }[] = [
+    { id: 'todos', texto: 'Todos' }, { id: 'pendientes', texto: 'Pendientes' },
+    { id: 'en_curso', texto: 'En curso' }, { id: 'finalizados', texto: 'Finalizados' }
+  ];
+  filtroDilemas = signal<FiltroDilema>('todos');
+  busquedaDilemas = signal('');
+  ordenDilemas = signal('recientes');
+  paginaDilemas = signal(1);
+  paginaAvisos = signal(1);
+  readonly dilemasFiltrados = computed(() => {
+    const q = (this.busquedaDilemas() + ' ' + this.busqueda.texto()).trim().toLowerCase();
+    const lista = (this.panel()?.sesiones ?? []).filter((s) => this.pasaFiltroDilema(s, this.filtroDilemas())
+      && (!q || q.split(/\s+/).every((t) => `${s.caso} ${s.grupo} ${s.espacio}`.toLowerCase().includes(t))));
+    if (this.ordenDilemas() === 'nombre') return [...lista].sort((a, b) => a.caso.localeCompare(b.caso, 'es') || a.id - b.id);
+    return [...lista].sort((a, b) => (Date.parse(b.inicio) || 0) - (Date.parse(a.inicio) || 0) || b.id - a.id);
+  });
+  paginaDilemasActual() { return paginaValida(this.paginaDilemas(), this.dilemasFiltrados().length); }
+  dilemasPagina() { return paginaDe(this.dilemasFiltrados(), this.paginaDilemasActual()); }
+  paginaAvisosActual() { return paginaValida(this.paginaAvisos(), this.avisosVisibles().length); }
+  avisosPagina() { return paginaDe(this.avisosVisibles(), this.paginaAvisosActual()); }
+  private pasaFiltroDilema(s: Sesion, filtro: FiltroDilema) {
+    if (filtro === 'pendientes') return !s.participacionEstado;
+    if (filtro === 'en_curso') return s.participacionEstado === 'EN_CURSO';
+    if (filtro === 'finalizados') return s.participacionEstado === 'FINALIZADA' || s.participacionEstado === 'AUSENTE';
+    return true;
+  }
+  cuantosDilemas(filtro: FiltroDilema) { return (this.panel()?.sesiones ?? []).filter((s) => this.pasaFiltroDilema(s, filtro)).length; }
+  notaMovil(nota: number) { return nota.toLocaleString('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+  vacioDilemas() {
+    if (this.busquedaDilemas().trim()) return 'Ningún caso coincide con tu búsqueda';
+    const filtro = this.filtroDilemas();
+    if (filtro === 'pendientes') return 'No tienes casos pendientes';
+    if (filtro === 'en_curso') return 'No tienes casos en curso';
+    if (filtro === 'finalizados') return 'No tienes casos finalizados';
+    return 'No tienes casos asignados';
+  }
+  /** En celular toda la fila hace lo mismo que su enlace de la derecha. */
+  tocarFila(evento: MouseEvent) {
+    if (!matchMedia('(max-width: 767.98px)').matches) return;
+    const accion = (evento.currentTarget as HTMLElement).querySelector<HTMLElement>('.tm-accion a, .tm-accion button');
+    if (accion && !accion.contains(evento.target as Node)) accion.click();
+  }
+  valorCampo(evento: Event) { return (evento.target as HTMLInputElement | HTMLSelectElement).value; }
+  canalAviso(canal: string) { return canal === 'CORREO' ? 'Correo' : canal === 'SISTEMA' ? 'Sistema' : canal; }
+  descripcionSeccion() {
+    const s = this.seccion();
+    if (s === 'dilemas') return 'Los casos a los que te convocaron y tu avance en cada uno.';
+    if (s === 'avisos') return 'Convocatorias, resultados y mensajes de tus docentes.';
+    if (s === 'perfil') return 'Tus datos y tu avance.';
+    return 'Bienvenido a Dilema, donde cada decisión cuenta.';
+  }
   constructor() {
     inject(ActivatedRoute).queryParamMap.subscribe((params) => {
       const vista = params.get('vista');
@@ -298,6 +424,10 @@ export class PanelEstudianteComponent {
   pendientes() { return (this.panel()?.sesiones ?? []).filter((s) => !s.participacionEstado).length; }
   enCurso() { return (this.panel()?.sesiones ?? []).filter((s) => s.participacionEstado === 'EN_CURSO').length; }
   finalizados() { return (this.panel()?.sesiones ?? []).filter((s) => s.participacionEstado === 'FINALIZADA' || s.participacionEstado === 'AUSENTE').length; }
+  /** Sesiones asignadas al estudiante (las que trae su panel). */
+  asignados() { return (this.panel()?.sesiones ?? []).length; }
+  /** Dilemas resueltos: los que el estudiante terminó (una ausencia no cuenta como resuelto). */
+  resueltos() { return (this.panel()?.sesiones ?? []).filter((s) => s.participacionEstado === 'FINALIZADA').length; }
   promedio() {
     const notas = (this.panel()?.sesiones ?? []).map((s) => s.nota).filter((n): n is number => n !== null);
     if (!notas.length) return '—';
@@ -337,32 +467,16 @@ export class PanelEstudianteComponent {
       .then((f) => { if (pedido === this.pedidoFondo) this.fondoDestacado.set({ ruta: f.ruta, escenario }); })
       .catch(() => { if (pedido === this.pedidoFondo) this.fondoDestacado.set({ ruta: FONDO_NEUTRO, escenario }); });
   }
+  /** Tu progreso: dilemas resueltos sobre los asignados, en porcentaje. */
   progresoGeneral() {
-    const lista = this.panel()?.sesiones ?? [];
-    if (!lista.length) return 0;
-    const total = lista.reduce((acc, s) => acc + this.barra(s), 0);
-    return Math.round(total / lista.length);
+    const total = this.asignados();
+    return total ? Math.round((this.resueltos() / total) * 100) : 0;
   }
   nivel() {
     const p = this.progresoGeneral();
     if (p >= 80) return 'Nivel Avanzado';
     if (p >= 40) return 'Nivel Explorador';
     return 'Nivel Inicial';
-  }
-  /** Mensaje de "Tu Progreso", coherente con lo que muestra la tarjeta destacada. */
-  mensajeProgreso() {
-    if (this.progresoGeneral() >= 70) return 'Vas muy bien. Sigue resolviendo dilemas para alcanzar el siguiente nivel.';
-    const caso = this.destacado();
-    if (!caso) return 'Cuando tu docente te asigne un caso, aquí verás tu avance.';
-    const nombre = `«${caso.caso}»`;
-    if (caso.participacionEstado === 'EN_CURSO') return `Retoma ${nombre} donde lo dejaste para subir tu progreso.`;
-    if (caso.repeticionAutorizada || !caso.participacionEstado) {
-      if (caso.estado === 'SIN_INICIAR') return `${nombre} estará disponible cuando tu docente abra la sesión.`;
-      return this.finalizados()
-        ? `Sigue con ${nombre} para subir tu progreso.`
-        : `Empieza ${nombre} para registrar tu primer avance.`;
-    }
-    return 'Revisa tus resultados y sigue con los demás casos en Mis Dilemas.';
   }
   listaSeccion() { return this.visibles(); }
   visibles() {
@@ -471,16 +585,17 @@ export class PanelEstudianteComponent {
               </dl>
             </article>
           </div>
-          @if (actual.sensible && actual.advertencia) {
-            <article class="aviso"><strong>Advertencia.</strong> {{ actual.advertencia }}</article>
-          }
           @if (actual.contexto) { <article class="tarjeta"><h2>Contexto</h2><p>{{ actual.contexto }}</p></article> }
           <div [innerHTML]="actual.desarrollo"></div>
-          <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
+          @if (!plazoVencido(actual)) {
+            <label class="check"><input type="checkbox" [(ngModel)]="acepto" /> He leído y acepto las reglas de participación.</label>
+          }
           @if (error()) { <p class="error">{{ error() }}</p> }
           <div class="row">
             <a class="btn-suave" routerLink="/estudiante">Volver al panel</a>
-            @if (actual.estado === 'SIN_INICIAR') {
+            @if (plazoVencido(actual)) {
+              <p class="sub">{{ avisoPlazoVencido }}</p>
+            } @else if (actual.estado === 'SIN_INICIAR') {
               <p class="sub">El docente todavía no inicia la sesión.</p>
             } @else if (actual.participacionEstado === 'FINALIZADA' && actual.participacionId && !actual.repeticionAutorizada) {
               <button class="btn-oscuro" type="button" (click)="ver(actual.participacionId)">Ver resultados</button>
@@ -497,6 +612,8 @@ export class PanelEstudianteComponent {
 })
 export class BriefingComponent {
   enlaces = enlaces;
+  readonly plazoVencido = ingresoCerrado;
+  readonly avisoPlazoVencido = textoPlazo;
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
@@ -540,47 +657,27 @@ export class BriefingComponent {
             y el caso completo (portada, presentación, escenarios, preguntas y resultados al final).
           -->
           <div class="modal-vista" role="dialog" aria-modal="true" [attr.aria-label]="'Caso: ' + actual.caso">
-            <header class="modal-cabeza">
-              <div class="modal-info">
-                @if (actual.estado === 'EN_CURSO') {
-                  <strong class="reloj-juego" [class.urgente]="restante() <= 60" role="timer"
-                    [attr.aria-label]="'Tiempo restante ' + reloj()">{{ reloj() }}</strong>
-                }
-                <span class="modal-titulo">{{ tituloEscena() }}</span>
-              </div>
-              @if (musica.disponible()) {
-                <button type="button" class="musica" [attr.aria-pressed]="musica.activa()"
-                  [attr.aria-label]="musica.activa() ? 'Silenciar música' : 'Activar música'" (click)="musica.alternar()">
-                  <svg viewBox="0 0 20 20" aria-hidden="true">
-                    <path class="parlante" d="M3 7.5h3l4.5-3.5v12L6 12.5H3z" />
-                    @if (musica.activa()) {
-                      <path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5a7 7 0 0 1 0 10" />
-                    } @else {
-                      <path d="M13.5 7.5l5 5M18.5 7.5l-5 5" />
-                    }
-                  </svg>
-                  <span>Música</span>
-                </button>
-              }
-              <button type="button" class="cerrar" (click)="volverAlPanel()"
-                [attr.aria-label]="actual.estado === 'EN_CURSO' ? 'Cerrar y volver al panel (el intento sigue abierto y el reloj sigue corriendo)' : 'Cerrar y volver al panel'">Cerrar</button>
-            </header>
             <div class="modal-cuerpo">
-              <app-novela-reproductor #reproductor
-                [caso]="caso" [personajes]="elenco()" [tiempoRestante]="restante()"
-                [resultados]="resultados()" [mostrarCerrar]="true" (cerrar)="volverAlPanel()"
-                anchoMaximo="calc((100vh - 130px) * 16 / 9)"
-                [modoEstudiante]="true" [seleccion]="seleccion()" [empezarEn]="empezarEn()"
-                textoFin="Enviando tus respuestas…" [textoVolver]="null"
-                (opcion)="elegirNovela($event)" (deshacer)="deshacer()" (finalizar)="finalizar()" />
+              <!-- three.js y el motor de la novela se descargan solo al entrar al caso (no con el panel). -->
+              @defer (on immediate) {
+                <app-novela-reproductor #reproductor
+                  [caso]="caso" [personajes]="elenco()" [tiempoRestante]="actual.estado === 'EN_CURSO' ? restante() : null"
+                  [resultados]="resultados()" [mostrarCerrar]="true" (cerrar)="volverAlPanel()"
+                  [etiquetaSalir]="actual.estado === 'EN_CURSO' ? 'Salir y volver al panel (el intento sigue abierto y el reloj sigue corriendo)' : 'Salir y volver al panel'"
+                  [modoEstudiante]="true" [seleccion]="seleccion()" [empezarEn]="empezarEn()"
+                  textoFin="Enviando tus respuestas…" [textoVolver]="null"
+                  (opcion)="elegirNovela($event)" (deshacer)="deshacer()" (finalizar)="finalizar()" />
+              } @placeholder {
+                <div class="escena-espera" role="status" style="width: 100%; max-width: calc((100vh - 130px) * 16 / 9); margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; display: grid; place-items: center; background: rgba(15,20,28,.55); color: #fff; font-size: 1rem;">Preparando la escena…</div>
+              }
               @if (error()) { <p class="error-juego" role="alert">{{ error() }}</p> }
             </div>
           </div>
         } @else {
           <!-- Entrada por "Ver resultados" desde el panel: la misma pantalla de resultados. -->
           @if (resultados(); as r) {
-            <section class="resultados-estudiante" [style.background-image]="fondoResultados()">
-              <app-resultados-novela [resultados]="r" [textoReiniciar]="null" textoCerrar="Volver al panel"
+            <section class="resultados-estudiante">
+              <app-resultados-novela [resultados]="r" [textoReiniciar]="null" textoCerrar="Volver al panel" [hoja]="true"
                 (cerrar)="volverAlPanel()" />
             </section>
           }
@@ -591,15 +688,9 @@ export class BriefingComponent {
   `,
   styles: [`
     /* Copia de la ventana de la vista previa del docente (docente.component.ts). */
-    .modal-vista { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #0f141c; color: #f3f3f3; }
-    .modal-cabeza { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: #0a1733; }
-    .modal-cabeza .cerrar, .modal-cabeza .musica { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px;
-      border-radius: 999px; border: 1px solid #cfd8ee; background: #fff; color: #0a1733; font: inherit; font-weight: 650; line-height: 1.5; cursor: pointer; }
-    .modal-cabeza .musica + .cerrar { margin-left: 0; }
-    .modal-cabeza .musica svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-    .modal-cabeza .musica .parlante { fill: currentColor; }
-    .modal-cabeza .cerrar:focus-visible, .modal-cabeza .musica:focus-visible { outline: 2px solid #9fe3d9; outline-offset: 2px; }
-    .modal-cuerpo { flex: 1; overflow: auto; padding: 12px 16px; }
+    /* Libreta del caso: fondo azul claro; la libreta trae sus pestañas (Música, Pantalla, Salir). */
+    .modal-vista { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #d8e5ff; color: #1c2541; }
+    .modal-cuerpo { flex: 1; overflow: auto; padding: 18px 22px 22px; }
     /* Lo único que el estudiante tiene de más: el reloj y la escena actual, a la izquierda de la franja. */
     .modal-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .modal-titulo { font-weight: 650; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -609,9 +700,9 @@ export class BriefingComponent {
     .error-juego { margin: 10px auto 0; max-width: 720px; padding: 10px 14px; border-radius: 10px; background: #fff1f0; color: #9b1c12; }
     :host { display: block; width: 100%; height: 100%; min-width: 0; }
     /* La ficha usa todo el ancho del panel y se desplaza si el contenido no cabe. */
-    .resultados-estudiante { width: 100%; height: 100%; min-height: 0; border-radius: 18px; overflow: auto;
-      background-color: #0f1726; background-size: cover; background-position: center;
-      scrollbar-width: thin; scrollbar-color: #8ea0c6 transparent; }
+    /* "Ver resultados": la misma hoja de la Libreta del caso, sobre el fondo azul claro (se desplaza si no cabe). */
+    .resultados-estudiante { width: 100%; height: 100%; min-height: 0; overflow: auto; padding: 22px 4px 8px; box-sizing: border-box;
+      background: #d8e5ff; border-radius: 18px; scrollbar-width: thin; scrollbar-color: #8ea0c6 transparent; }
     .resultados-estudiante::-webkit-scrollbar { display: block; width: 10px; height: 10px; }
     .resultados-estudiante::-webkit-scrollbar-thumb { background: #8ea0c6; border-radius: 999px; }
     @media (max-width: 768px) { .modal-cuerpo { padding: 8px; } }

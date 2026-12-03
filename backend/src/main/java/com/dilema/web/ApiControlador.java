@@ -139,9 +139,14 @@ public class ApiControlador {
         academia.borrarGrupo(docente(request), id);
     }
 
+    @GetMapping("/docente/estudiantes")
+    List<Contratos.PersonaVista> estudiantesActivos(HttpServletRequest request) {
+        return academia.estudiantesActivos(docente(request));
+    }
+
     @PostMapping("/docente/grupos/{id}/estudiantes")
     Contratos.GrupoVista agregar(@PathVariable Long id, @RequestBody Contratos.EstudianteIn cuerpo, HttpServletRequest request) {
-        return academia.agregarEstudiante(docente(request), id, cuerpo.nombre(), cuerpo.email());
+        return academia.agregarEstudiante(docente(request), id, cuerpo.email());
     }
 
     @DeleteMapping("/docente/grupos/{id}/estudiantes/{estudianteId}")
@@ -221,6 +226,16 @@ public class ApiControlador {
         return admin.crear(admin(request), cuerpo);
     }
 
+    @GetMapping("/admin/usuarios/{id}")
+    Contratos.UsuarioVista cuenta(@PathVariable Long id, HttpServletRequest request) {
+        return admin.cuenta(admin(request), id);
+    }
+
+    @PutMapping("/admin/usuarios/{id}")
+    Contratos.UsuarioVista actualizar(@PathVariable Long id, @RequestBody Contratos.DatosCuentaIn cuerpo, HttpServletRequest request) {
+        return admin.actualizar(admin(request), id, cuerpo);
+    }
+
     @PostMapping("/admin/usuarios/{id}/permisos")
     Contratos.UsuarioVista permiso(@PathVariable Long id, @RequestBody Contratos.PermisosIn cuerpo, HttpServletRequest request) {
         return admin.permiso(admin(request), id, cuerpo.permisos());
@@ -229,6 +244,14 @@ public class ApiControlador {
     @PostMapping("/admin/usuarios/{id}/activo")
     Contratos.UsuarioVista activo(@PathVariable Long id, @RequestBody Contratos.ActivoIn cuerpo, HttpServletRequest request) {
         return admin.activo(admin(request), id, cuerpo.activo());
+    }
+
+    @GetMapping("/admin/estudiantes")
+    List<Contratos.UsuarioVista> estudiantes(HttpServletRequest request) { return admin.estudiantes(admin(request)); }
+
+    @PostMapping("/admin/estudiantes")
+    Contratos.UsuarioVista matricular(@RequestBody Contratos.EstudianteIn cuerpo, HttpServletRequest request) {
+        return admin.matricular(admin(request), cuerpo.nombre(), cuerpo.email());
     }
 
     @GetMapping("/admin/grupos")

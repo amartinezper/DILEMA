@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,7 +32,7 @@ class DirectorCasoTest {
         assertEquals("Encuadre", caso.nombre);
         assertEquals(Catalogo.EstadoCaso.BORRADOR, caso.estado);
         assertTrue(caso.escenarios.isEmpty());
-        assertEquals(1, caso.tiempoEstimadoMin);
+        assertNull(caso.tiempoEstimadoMin);
     }
 
     @Test
@@ -71,6 +72,6 @@ class DirectorCasoTest {
     }
 
     private static Contratos.CasoIn entrada(String nombre, String desarrollo, String contexto, Integer tiempo) {
-        return new Contratos.CasoIn(nombre, desarrollo, contexto, tiempo, false, "", null, null, null, null);
+        return new Contratos.CasoIn(nombre, desarrollo, contexto, tiempo, null, null, null, null);
     }
 }

@@ -1,276 +1,230 @@
-import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
-import { FilaResultado, ResultadosNovela, nivelDeNota, resumenPorCriterio } from './resultados';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { FilaResultado, NivelNota, ResultadosNovela, nivelDeNota } from './resultados';
 
-type Filtro = 'todas' | 'aciertos' | 'fallos' | 'sin';
-type Fila = FilaResultado & { clave: string; enunciadoTexto: string };
+type Fila = FilaResultado & { clave: string; numero: number; enunciadoTexto: string };
+
+/** Tinta de cada nivel, la misma del seguimiento del docente. */
+const TINTA: Record<NivelNota, string> = { Bajo: '#e5484d', 'Básico': '#f0a020', Alto: '#2a7bff', Superior: '#22a55a' };
 
 /**
- * Pantalla de resultados al terminar el caso: nota, aciertos/fallos, desempeño por criterio y la revisión
- * de cada respuesta (plegable). Solo muestra lo que recibe: no calcula si una opción es correcta.
+ * Resultados al terminar el caso, escritos sobre la hoja de la "Libreta del caso": la nota encerrada en un
+ * óvalo a mano con el sello del nivel, post-its de aciertos, fallos y sin responder, el avance hacia la nota
+ * máxima y una tarjeta por decisión con lo que se eligió y la retroalimentación. Solo muestra lo que recibe:
+ * no calcula la nota ni si una opción es correcta. El nombre del nivel sale de la escala del reporte.
+ *
+ * Dentro del juego va sobre la hoja de la libreta del reproductor; con `hoja` dibuja su propia hoja (pantalla
+ * "Ver resultados" del estudiante, fuera del juego).
  */
 @Component({
   selector: 'app-resultados-novela',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.con-hoja]': 'hoja()', '[style.--tinta-nivel]': 'tinta()' },
   template: `
     @let r = resultados();
-    <div class="rn-columna">
-      <header>
-        @if (r.caso) { <p class="rn-eyebrow">{{ r.caso }}</p> }
-        <h2>Resultados</h2>
-        <p class="rn-sub">Finalizaste el caso. Revisa tu desempeño y la retroalimentación de cada decisión.</p>
+    <div class="rn">
+      <header class="rn-cabeza">
+        <p class="rn-rotulo">Caso terminado</p>
+        @if (r.caso) { <h2 class="rn-caso">{{ r.caso }}</h2> }
+        <p class="rn-saludo">¡Terminaste! Así te fue en tus decisiones…</p>
       </header>
 
-      <div class="rn-resumen">
-        <div class="rn-tarjeta rn-nota">
-          <div class="rn-nota-fila">
-            <p class="rn-cifra-nota"><strong>{{ coma(r.nota) }}</strong><span>/ 5,0</span></p>
-            <span class="rn-nivel" [class]="'rn-nivel rn-' + nivel()">Nivel {{ nivel() }}</span>
-          </div>
-          <div class="rn-barra" role="img" [attr.aria-label]="'Nota ' + coma(r.nota) + ' de 5,0'">
-            <i [style.width.%]="r.nota / 5 * 100"></i></div>
-          <p class="rn-pie">Nota calculada con la rúbrica del caso.</p>
+      <section class="rn-resumen" aria-label="Resumen de tu desempeño">
+        <div class="rn-nota" role="img" [attr.aria-label]="'Tu nota del caso: ' + coma(r.nota) + ' de 5,0. Nivel ' + nivel()">
+          <svg class="rn-ovalo" viewBox="0 0 320 240" aria-hidden="true">
+            <path pathLength="100" d="M70 52 C 120 12, 250 14, 288 82 C 318 140, 276 214, 170 222 C 84 228, 26 190, 30 128 C 32 98, 46 76, 62 62" />
+          </svg>
+          <span class="rn-sello" aria-hidden="true">Nivel {{ nivel() }}</span>
+          <p class="rn-cifra" aria-hidden="true"><strong>{{ coma(r.nota) }}</strong><span>/ 5,0</span></p>
+          <p class="rn-tu-nota" aria-hidden="true">tu nota del caso</p>
         </div>
-        <div class="rn-tarjeta rn-cuenta">
-          <span class="rn-icono rn-ok" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>
-          <strong>{{ r.aciertos }}</strong><span>Aciertos</span>
-        </div>
-        <div class="rn-tarjeta rn-cuenta">
-          <span class="rn-icono rn-mal" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></span>
-          <strong>{{ r.fallos }}</strong><span>Fallos</span>
-        </div>
-        <div class="rn-tarjeta rn-cuenta">
-          <span class="rn-icono rn-sin" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4.5 8h7"/></svg></span>
-          <strong>{{ r.sinResponder }}</strong><span>Sin responder</span>
-        </div>
-      </div>
 
-      @if (criterios().length) {
-        <section class="rn-tarjeta rn-criterios" aria-labelledby="titulo-criterios">
-          <h3 id="titulo-criterios">Desempeño por criterio</h3>
-          @for (c of criterios(); track c.criterio) {
-            <div class="rn-criterio">
-              <span class="rn-nombre-criterio">{{ c.criterio }}</span>
-              <div class="rn-barra" aria-hidden="true">
-                <i [style.width.%]="c.puntos / c.peso * 100" [class.rn-parcial]="c.puntos < c.peso"></i></div>
-              <span class="rn-puntaje">{{ coma(c.puntos) }} / {{ coma(c.peso) }}</span>
+        <div class="rn-derecha">
+          <ul class="rn-postits">
+            <li class="rn-postit rn-verde"><strong>{{ r.aciertos }}</strong><span>✓ Aciertos</span></li>
+            <li class="rn-postit rn-naranja"><strong>{{ r.fallos }}</strong><span>✗ Fallos</span></li>
+            <li class="rn-postit rn-amarillo"><strong>{{ r.sinResponder }}</strong><span>– Sin responder</span></li>
+          </ul>
+          <div class="rn-avance">
+            <p><span>Tu avance hacia la nota máxima</span><span>{{ porcentaje() }} %</span></p>
+            <div class="rn-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="porcentaje()"
+              aria-label="Avance hacia la nota máxima"><i [style.width.%]="porcentaje()"></i></div>
+            <!-- Cortes de la escala: 3,0 Básico, 4,0 Alto, 4,6 Superior. -->
+            <div class="rn-marcas" aria-hidden="true">
+              <span style="left: 0">0</span><span style="left: 60%">3,0</span><span style="left: 80%">4,0</span>
+              <span style="left: 92%">4,6</span><span style="left: 100%">5,0</span>
             </div>
-          }
-        </section>
-      }
-
-      <div class="rn-revision-cabeza">
-        <h3>Revisión de tus respuestas</h3>
-        <div class="rn-filtros" role="group" aria-label="Filtrar respuestas">
-          <button type="button" [attr.aria-pressed]="filtro() === 'todas'" (click)="filtro.set('todas')">Todas ({{ r.preguntas.length }})</button>
-          <button type="button" [attr.aria-pressed]="filtro() === 'aciertos'" (click)="filtro.set('aciertos')">Aciertos ({{ r.aciertos }})</button>
-          <button type="button" [attr.aria-pressed]="filtro() === 'fallos'" (click)="filtro.set('fallos')">Fallos ({{ r.fallos }})</button>
-          @if (r.sinResponder) {
-            <button type="button" [attr.aria-pressed]="filtro() === 'sin'" (click)="filtro.set('sin')">Sin responder ({{ r.sinResponder }})</button>
-          }
-        </div>
-      </div>
-
-      @for (g of grupos(); track g.numero) {
-        <h4 class="rn-escena">Escena {{ g.numero }} · {{ g.nombre }}</h4>
-        <ul class="rn-lista">
-          @for (f of g.filas; track f.clave) {
-            @let abierta = abiertas().has(f.clave);
-            <li class="rn-tarjeta rn-fila" [class.rn-abierta]="abierta">
-              <button type="button" class="rn-fila-cabeza" [attr.aria-expanded]="abierta" [attr.aria-controls]="'detalle-' + f.clave"
-                (click)="alternar(f.clave)">
-                <span class="rn-icono" [class.rn-ok]="f.acierto === true" [class.rn-mal]="f.acierto === false" [class.rn-sin]="f.acierto === null">
-                  @switch (f.acierto) {
-                    @case (true) { <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg><span class="rn-solo-lector">Acierto</span> }
-                    @case (false) { <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg><span class="rn-solo-lector">Fallo</span> }
-                    @default { <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8h7"/></svg><span class="rn-solo-lector">Sin responder</span> }
-                  }
-                </span>
-                <span class="rn-textos">
-                  <small>Pregunta {{ f.numeroPregunta }}@if (f.criterio) { · {{ f.criterio }} }</small>
-                  <span class="rn-enunciado">{{ f.enunciadoTexto }}</span>
-                </span>
-                @if (f.peso > 0) { <span class="rn-puntaje">{{ coma(f.puntos) }} / {{ coma(f.peso) }}</span> }
-                <svg class="rn-flecha" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
-              </button>
-              @if (abierta) {
-                <div class="rn-detalle" [id]="'detalle-' + f.clave">
-                  <p class="rn-etiqueta">Tu respuesta</p>
-                  <p class="rn-respuesta" [class.rn-vacia]="!f.elegida">{{ f.elegida ?? 'No respondiste esta pregunta.' }}</p>
-                  @if (f.acierto !== true && f.correcta) {
-                    <div class="rn-correcta">
-                      <p class="rn-etiqueta">Respuesta correcta</p>
-                      <p>{{ f.correcta }}</p>
-                      @if (f.acierto === null && f.explicacionCorrecta) { <p class="rn-explica">{{ f.explicacionCorrecta }}</p> }
-                    </div>
-                  }
-                  @if (f.acierto !== null && f.explicacionElegida) {
-                    <p class="rn-etiqueta">Por qué</p>
-                    <p>{{ f.explicacionElegida }}</p>
-                  }
-                  @if (f.acierto === false && f.explicacionCorrecta) {
-                    <p class="rn-etiqueta">Por qué la correcta</p>
-                    <p>{{ f.explicacionCorrecta }}</p>
-                  }
-                  @let fundamento = f.acierto === true ? f.fundamentoElegida : f.fundamentoCorrecta;
-                  @if (fundamento) { <p class="rn-fundamento"><b>Fundamento:</b> {{ fundamento }}</p> }
-                </div>
-              }
-            </li>
-          }
-        </ul>
-      } @empty {
-        <p class="rn-vacio">No hay respuestas en este filtro.</p>
-      }
-
-      <section class="rn-tarjeta rn-comentario" aria-label="Comentario del docente">
-        <span class="rn-icono rn-globo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 12.5l.8-2.4A5 5 0 1 1 6 12.3z"/></svg></span>
-        <div>
-          <h3>Comentario de tu docente</h3>
-          <p>{{ r.retroalimentacion || 'Tu docente aún no ha dejado un comentario general. Aparecerá aquí cuando lo haga.' }}</p>
+          </div>
         </div>
       </section>
 
-      <div class="rn-acciones">
-        @if (textoReiniciar()) { <button type="button" (click)="reiniciar.emit()">{{ textoReiniciar() }}</button> }
-        @if (textoCerrar()) { <button type="button" class="rn-principal" (click)="cerrar.emit()">{{ textoCerrar() }}</button> }
+      <h3 class="rn-titulo">Lo que decidiste, una por una</h3>
+      <ul class="rn-decisiones">
+        @for (f of filas(); track f.clave) {
+          <li class="rn-decision" [class.rn-bien]="f.acierto === true" [class.rn-mal]="f.acierto === false" [class.rn-sin]="f.acierto === null">
+            <p class="rn-decision-cabeza">
+              <span>Escena {{ f.numeroEscenario }} · Decisión {{ f.numero }}</span>
+              <span class="rn-marca">
+                @switch (f.acierto) { @case (true) { ✓ ¡Bien! } @case (false) { ✗ Repásala } @default { – Sin responder } }
+              </span>
+            </p>
+            <p class="rn-pregunta">{{ f.enunciadoTexto }}</p>
+            @if (f.elegida) { <p class="rn-elegiste">Elegiste: <b>{{ f.elegida }}</b></p> }
+            @if (f.acierto === true && f.explicacionElegida) { <p class="rn-nota-docente">{{ f.explicacionElegida }}</p> }
+            @if (f.acierto === false) {
+              @if (f.explicacionElegida) { <p class="rn-nota-docente">{{ f.explicacionElegida }}</p> }
+              @if (f.correcta) { <p class="rn-nota-docente">Mejor: {{ f.correcta }}</p> }
+            }
+            @if (f.acierto === null) {
+              @if (f.correcta) { <p class="rn-nota-docente">La adecuada era: {{ f.correcta }}</p> }
+              @if (f.explicacionCorrecta) { <p class="rn-nota-docente">{{ f.explicacionCorrecta }}</p> }
+            }
+          </li>
+        }
+      </ul>
+
+      @if (r.retroalimentacion) {
+        <section class="rn-comentario" aria-label="Comentario de tu docente">
+          <p class="rn-comentario-titulo">Comentario de tu docente</p>
+          <p class="rn-nota-docente">{{ r.retroalimentacion }}</p>
+        </section>
+      }
+
+      <div class="rn-pie">
+        @if (textoReiniciar()) { <button type="button" class="rn-enlace" (click)="reiniciar.emit()">{{ textoReiniciar() }}</button> }
+        @if (textoCerrar()) { <button type="button" class="rn-boton" (click)="cerrar.emit()">{{ textoCerrar() }} ›</button> }
       </div>
     </div>
   `,
   styles: [`
-    :host { display: block; color: #e8edf3; font-size: .95rem; line-height: 1.45;
-      --fondo-tarjeta: #172234; --borde: rgba(255,255,255,.07); --acento: #7fd8c6; --falla: #f2a25c; --tenue: #9aa8b8; }
-    .rn-columna { max-width: 960px; margin: 0 auto; padding: clamp(18px, 4vw, 40px) clamp(14px, 3vw, 24px) 32px; display: grid; gap: 16px; }
-    :host-context(.resultados-estudiante) .rn-columna { max-width: none; }
-    header { display: grid; gap: 4px; }
-    .rn-eyebrow { margin: 0; font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); }
-    h2 { margin: 0; font-size: clamp(1.6rem, 3.4vw, 2.1rem); font-weight: 800; color: #fff; }
-    .rn-sub { margin: 0; color: #c3ccd7; }
-    h3 { margin: 0; font-size: 1.05rem; font-weight: 700; color: #fff; }
-    .rn-tarjeta { background: var(--fondo-tarjeta); border: 1px solid var(--borde); border-radius: 14px; }
+    :host {
+      display: block; --mano: 'Caveat', 'Segoe Print', cursive; --letra: 'Plus Jakarta Sans', Inter, 'Segoe UI', sans-serif;
+      --azul: #1f4fd8; --gris: #6b7590; --renglon: #dfe7f7; --margen: #f2a7b6; --papel: #fdfcf8;
+      font-family: var(--letra); color: #1c2541;
+    }
+    /* Fuera del juego ("Ver resultados"): la misma hoja de libreta, con su margen rojo y renglones. */
+    :host(.con-hoja) { padding: 30px 40px 30px 118px; border-radius: 22px; border: 1px solid #e3e9f6; box-shadow: 0 18px 40px rgba(30, 60, 140, .16);
+      background: linear-gradient(90deg, transparent 90px, var(--margen) 90px, var(--margen) 92px, transparent 92px),
+        repeating-linear-gradient(180deg, transparent 0 31px, var(--renglon) 31px 32px), var(--papel); }
+    .rn { display: grid; gap: 14px; max-width: 1120px; }
+    p { margin: 0; }
 
-    .rn-resumen { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
-    .rn-nota { padding: 20px 22px; background: #15302e; border-color: #2a5c55; display: grid; gap: 12px; align-content: center; }
-    .rn-nota-fila { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-    .rn-cifra-nota { margin: 0; display: flex; align-items: baseline; gap: 8px; }
-    .rn-cifra-nota strong { font-size: clamp(2.4rem, 6vw, 3.6rem); line-height: 1; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-    .rn-cifra-nota span { color: #c3ccd7; font-weight: 600; }
-    .rn-nivel { padding: 3px 12px; border-radius: 999px; font-size: .8rem; font-weight: 600; background: var(--acento); color: #0d2a26; white-space: nowrap; }
-    .rn-nivel.rn-medio { background: #f3d27a; color: #3a2a05; }
-    .rn-nivel.rn-bajo { background: var(--falla); color: #3a1a05; }
-    .rn-nota .rn-pie { margin: 0; font-size: .85rem; color: #c3ccd7; }
-    .rn-barra { height: 6px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; }
-    .rn-barra i { display: block; height: 100%; border-radius: inherit; background: var(--acento); }
-    .rn-barra i.rn-parcial { background: var(--falla); }
-    .rn-cuenta { padding: 16px 18px; display: grid; align-content: space-between; gap: 18px; }
-    .rn-cuenta strong { font-size: 1.8rem; line-height: 1; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
-    .rn-cuenta > span:last-child { margin-top: -14px; font-size: .85rem; color: #c3ccd7; }
+    .rn-cabeza { display: grid; gap: 2px; }
+    .rn-rotulo { font: 700 12.5px/1.2 var(--letra); letter-spacing: .14em; text-transform: uppercase; color: #6b7590; }
+    .rn-caso { margin: 0; font: 700 clamp(2rem, 4vw, 52px)/1.1 var(--mano); color: var(--azul); }
+    .rn-saludo { font: 500 1.6rem/1.2 var(--mano); color: #5b6478; }
 
-    .rn-icono { display: inline-grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%; background: rgba(255,255,255,.08); }
-    .rn-icono svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .rn-icono.rn-ok { background: rgba(127,216,198,.14); color: var(--acento); }
-    .rn-icono.rn-mal { background: rgba(242,162,92,.16); color: var(--falla); }
-    .rn-icono.rn-sin { color: var(--tenue); }
+    /* La nota "como la pone un profesor": número grande a mano, óvalo y sello del nivel en la tinta del nivel. */
+    .rn-resumen { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 1.55fr); gap: 20px 34px; align-items: center; margin-top: 4px; }
+    .rn-nota { position: relative; justify-self: center; width: min(100%, 360px); aspect-ratio: 4 / 3; display: grid; place-content: center; color: var(--tinta-nivel); }
+    .rn-ovalo { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-6deg); overflow: visible; }
+    .rn-ovalo path { fill: none; stroke: var(--tinta-nivel); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 0; vector-effect: non-scaling-stroke; }
+    .rn-cifra { display: flex; align-items: baseline; gap: 4px; transform: rotate(-3deg); }
+    .rn-cifra strong { font: 700 clamp(5.5rem, 11vw, 140px)/.9 var(--mano); }
+    .rn-cifra span { font: 600 clamp(1.6rem, 3vw, 2.3rem)/1 var(--mano); }
+    .rn-tu-nota { position: absolute; left: 22%; bottom: 8%; font: 600 1.6rem/1 var(--mano); transform: rotate(-6deg); }
+    .rn-sello { position: absolute; top: 2%; right: -2%; padding: 6px 16px; border: 3px solid var(--tinta-nivel); border-radius: 10px;
+      font: 800 1.05rem/1 var(--letra); letter-spacing: .14em; text-transform: uppercase; color: var(--tinta-nivel);
+      background: rgba(253, 252, 248, .85); transform: rotate(12deg); }
 
-    .rn-criterios { padding: 20px 22px; display: grid; gap: 12px; }
-    .rn-criterio { display: grid; grid-template-columns: minmax(120px, 30%) 1fr auto; gap: 16px; align-items: center; }
-    .rn-nombre-criterio { color: #dfe5ec; }
-    .rn-puntaje { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .rn-derecha { display: grid; gap: 18px; }
+    .rn-postits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .rn-postit { position: relative; min-height: 128px; padding: 22px 16px 16px; display: grid; align-content: space-between; gap: 8px;
+      box-shadow: 0 10px 20px rgba(20, 40, 90, .14); transform: rotate(-2deg); }
+    .rn-postit:nth-child(2) { transform: rotate(1.5deg); }
+    .rn-postit:nth-child(3) { transform: rotate(-1deg); }
+    .rn-postit::before { content: ''; position: absolute; top: -9px; left: 50%; width: 64px; height: 18px; transform: translateX(-50%) rotate(-2deg);
+      background: rgba(124, 163, 255, .5); }
+    .rn-postit strong { font: 700 3.4rem/1 var(--mano); }
+    .rn-postit span { font: 600 1.5rem/1.1 var(--mano); }
+    .rn-verde { background: #d9f5e3; color: #17683d; }
+    .rn-naranja { background: #ffe2d6; color: #b4401a; }
+    .rn-amarillo { background: #fff4c4; color: #7a5a00; }
 
-    .rn-revision-cabeza { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
-    .rn-filtros { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: 999px; background: var(--fondo-tarjeta); border: 1px solid var(--borde); }
-    .rn-filtros button { padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: #dfe5ec; font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer; }
-    .rn-filtros button[aria-pressed="true"] { background: #f4f6f8; color: #111a2b; }
-    .rn-filtros button:focus-visible, .rn-fila-cabeza:focus-visible, .rn-acciones button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+    .rn-avance p { display: flex; justify-content: space-between; font: 500 1.4rem/1.2 var(--mano); color: #4d5674; }
+    .rn-barra { height: 16px; margin-top: 4px; border-radius: 999px; background: #e6ecf8; overflow: hidden; }
+    .rn-barra i { display: block; height: 100%; border-radius: inherit;
+      background: repeating-linear-gradient(-45deg, #2f6df6 0 10px, #5b8cff 10px 20px); }
+    .rn-marcas { position: relative; height: 18px; margin-top: 6px; font: 600 11px/1 var(--letra); letter-spacing: .06em; text-transform: uppercase; color: #8a93a8; }
+    .rn-marcas span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+    .rn-marcas span:first-child { transform: none; }
+    .rn-marcas span:last-child { transform: translateX(-100%); }
 
-    .rn-escena { margin: 6px 0 -4px; font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--tenue); }
-    .rn-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-    .rn-fila-cabeza { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 20px; border: 0; background: none; color: inherit;
-      font: inherit; text-align: left; cursor: pointer; border-radius: 14px; }
-    .rn-textos { flex: 1; min-width: 0; display: grid; gap: 2px; }
-    .rn-textos small { font-size: .78rem; color: var(--tenue); }
-    .rn-textos .rn-enunciado { font-weight: 700; color: #fff; }
-    .rn-flecha { width: 16px; height: 16px; flex: none; fill: none; stroke: #c3ccd7; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
-    .rn-abierta .rn-flecha { transform: rotate(180deg); }
-    .rn-detalle { padding: 0 20px 18px 64px; display: grid; gap: 4px; }
-    .rn-detalle p { margin: 0; }
-    .rn-etiqueta { margin-top: 8px !important; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #c3ccd7; }
-    .rn-respuesta.rn-vacia { color: var(--tenue); font-style: italic; }
-    .rn-correcta { margin-top: 8px; padding: 4px 16px 12px; border-radius: 10px; background: #1d2b40; border: 1px solid rgba(255,255,255,.09); }
-    .rn-correcta .rn-etiqueta { color: var(--acento); }
-    .rn-correcta .rn-explica { margin-top: 6px; color: #c3ccd7; }
-    .rn-fundamento { margin-top: 10px !important; font-size: .82rem; color: var(--tenue); }
-    .rn-fundamento b { color: #dfe5ec; }
-    .rn-vacio { color: var(--tenue); margin: 0; }
+    .rn-titulo { margin: 18px 0 0; font: 700 34px/1.1 var(--mano); color: var(--azul); }
+    .rn-decisiones { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .rn-decision { position: relative; padding: 18px 20px 18px 26px; background: #fff; border: 1px solid #e3eaf6; border-radius: 16px;
+      box-shadow: 0 6px 16px rgba(20, 40, 90, .06); display: grid; gap: 6px; align-content: start; }
+    .rn-decision::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 4px; border-radius: 0 4px 4px 0; background: #b9c2d6; }
+    .rn-bien::before { background: #1f9a4f; }
+    .rn-mal::before { background: #d92d3a; }
+    .rn-decision-cabeza { display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+      font: 700 11.5px/1.2 var(--letra); letter-spacing: .1em; text-transform: uppercase; color: #8a93a8; }
+    .rn-marca { font: 700 1.6rem/1 var(--mano); letter-spacing: 0; text-transform: none; white-space: nowrap; color: #8a93a8; }
+    .rn-bien .rn-marca { color: #17683d; }
+    .rn-mal .rn-marca { color: #d92d3a; }
+    .rn-pregunta { font: 700 14.5px/1.4 var(--letra); color: #16213e; }
+    .rn-elegiste { font: 400 13.5px/1.4 var(--letra); color: #6b7590; }
+    .rn-elegiste b { color: #1c2541; font-weight: 600; }
+    .rn-nota-docente { font: 500 22px/1.25 var(--mano); color: var(--azul); }
 
-    .rn-comentario { padding: 18px 22px; display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
-    .rn-comentario p { margin: 2px 0 0; color: #c3ccd7; }
-    .rn-icono.rn-globo { color: #c3ccd7; }
+    .rn-comentario { padding: 14px 18px; background: #fff4c4; box-shadow: 0 8px 18px rgba(90, 70, 0, .12); transform: rotate(-.6deg); max-width: 760px; }
+    .rn-comentario-titulo { font: 700 1.5rem/1.1 var(--mano); color: #7a5a00; }
 
-    .rn-acciones { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
-    .rn-acciones button { padding: 10px 24px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: transparent;
-      color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-    .rn-acciones button:hover { background: rgba(255,255,255,.06); }
-    .rn-acciones .rn-principal { background: #f4f6f8; color: #111a2b; border-color: #f4f6f8; }
-    .rn-acciones .rn-principal:hover { background: #fff; }
-    .rn-solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .rn-pie { display: flex; justify-content: flex-end; align-items: center; gap: 22px; flex-wrap: wrap; margin-top: 10px; }
+    .rn-enlace { border: 0; background: none; padding: 4px; cursor: pointer; font: 700 1.7rem/1 var(--mano); color: var(--azul);
+      text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+    .rn-boton { border: 0; cursor: pointer; padding: 14px 32px; border-radius: 14px; background: #2f6df6; color: #fff; font: 700 1.9rem/1 var(--mano);
+      box-shadow: 0 10px 22px rgba(47, 109, 246, .3); transform: rotate(-1.5deg); transition: transform .15s ease, background .15s ease; }
+    .rn-boton:hover { background: #2459d8; transform: rotate(0) translateY(-2px); }
+    .rn-enlace:focus-visible, .rn-boton:focus-visible { outline: 3px solid #9db8ff; outline-offset: 3px; }
 
-    @media (max-width: 720px) {
-      .rn-resumen { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .rn-nota { grid-column: 1 / -1; }
-      .rn-criterio { grid-template-columns: 1fr auto; gap: 6px 12px; }
-      .rn-criterio .rn-barra { grid-column: 1 / -1; grid-row: 2; }
-      .rn-detalle { padding-left: 20px; }
-      .rn-fila-cabeza { padding: 12px 14px; gap: 10px; }
+    /* Entrada suave: el óvalo se dibuja, el sello cae con un rebote y los post-its aparecen uno tras otro. */
+    @media (prefers-reduced-motion: no-preference) {
+      .rn-ovalo path { animation: rn-dibujar .9s ease-out both; }
+      .rn-sello { animation: rn-sellar .5s cubic-bezier(.2, 1.4, .4, 1) .7s both; }
+      .rn-postit { animation: rn-pegar .35s ease-out both; }
+      .rn-postit:nth-child(1) { animation-delay: .35s; }
+      .rn-postit:nth-child(2) { animation-delay: .5s; }
+      .rn-postit:nth-child(3) { animation-delay: .65s; }
+    }
+    @keyframes rn-dibujar { from { stroke-dashoffset: 100; } }
+    @keyframes rn-sellar { from { opacity: 0; transform: rotate(12deg) translateY(-24px) scale(1.4); } }
+    @keyframes rn-pegar { from { opacity: 0; translate: 0 12px; } }
+
+    /* Pantallas angostas o celular en horizontal (poca altura): decisiones en una columna. */
+    @media (max-width: 900px), (max-height: 520px) {
+      .rn-decisiones { grid-template-columns: minmax(0, 1fr); }
+      .rn-resumen { grid-template-columns: minmax(220px, .9fr) minmax(0, 1.5fr); gap: 14px 20px; }
+      .rn-nota { width: min(100%, 280px); }
+      .rn-postit { min-height: 104px; }
+      .rn-postit strong { font-size: 2.8rem; }
+      .rn-postit span { font-size: 1.3rem; }
+    }
+    @media (max-width: 640px) {
+      .rn-resumen { grid-template-columns: minmax(0, 1fr); }
+      .rn-postits { gap: 10px; }
+      .rn-postit { padding: 18px 10px 12px; }
+      :host(.con-hoja) { padding: 20px 14px; background: repeating-linear-gradient(180deg, transparent 0 31px, var(--renglon) 31px 32px), var(--papel); }
     }
   `]
 })
 export class ResultadosNovelaComponent {
   readonly resultados = input.required<ResultadosNovela>();
-  /** Texto del botón secundario ("Volver a empezar"); vacío = sin botón. */
+  /** Texto del enlace secundario ("Volver a empezar"); vacío = sin enlace. */
   readonly textoReiniciar = input<string | null>('Volver a empezar');
   /** Texto del botón principal ("Cerrar", "Volver al panel"); vacío = sin botón. */
   readonly textoCerrar = input<string | null>(null);
+  /** Dibuja su propia hoja de libreta (fuera del juego). */
+  readonly hoja = input(false);
   readonly reiniciar = output<void>();
   readonly cerrar = output<void>();
 
-  readonly filtro = signal<Filtro>('todas');
-  /** Preguntas desplegadas (por clave "escenario:pregunta"). */
-  readonly abiertas = signal<Set<string>>(new Set());
-
   readonly nivel = computed(() => nivelDeNota(this.resultados().nota));
-  readonly criterios = computed(() => resumenPorCriterio(this.resultados().preguntas));
+  readonly tinta = computed(() => TINTA[this.nivel()]);
+  readonly porcentaje = computed(() => Math.max(0, Math.min(100, Math.round(this.resultados().nota / 5 * 100))));
 
-  private readonly filas = computed((): Fila[] => this.resultados().preguntas.map(f => ({
-    ...f, clave: `${f.numeroEscenario}-${f.numeroPregunta}`, enunciadoTexto: textoPlano(f.enunciado)
+  readonly filas = computed((): Fila[] => this.resultados().preguntas.map((f, i) => ({
+    ...f, clave: `${f.numeroEscenario}-${f.numeroPregunta}`, numero: i + 1, enunciadoTexto: textoPlano(f.enunciado)
   })));
-
-  readonly grupos = computed(() => {
-    const filtro = this.filtro();
-    const pasa = (f: FilaResultado) => filtro === 'todas' || (filtro === 'aciertos' ? f.acierto === true
-      : filtro === 'fallos' ? f.acierto === false : f.acierto === null);
-    const grupos: { numero: number; nombre: string; filas: Fila[] }[] = [];
-    for (const f of this.filas().filter(pasa)) {
-      let g = grupos.find(x => x.numero === f.numeroEscenario);
-      if (!g) grupos.push(g = { numero: f.numeroEscenario, nombre: f.escenario, filas: [] });
-      g.filas.push(f);
-    }
-    return grupos;
-  });
-
-  constructor() {
-    // Al llegar resultados nuevos: se despliegan los fallos (lo que más interesa revisar) y se muestra "Todas".
-    effect(() => {
-      const filas = this.filas();
-      this.filtro.set('todas');
-      this.abiertas.set(new Set(filas.filter(f => f.acierto === false).map(f => f.clave)));
-    });
-  }
-
-  alternar(clave: string): void {
-    const s = new Set(this.abiertas());
-    if (s.has(clave)) s.delete(clave); else s.add(clave);
-    this.abiertas.set(s);
-  }
 
   /** Número con coma decimal (4,3 · 0,8 · 1,6). */
   coma(n: number): string {

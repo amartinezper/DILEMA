@@ -45,6 +45,10 @@ public class SesionCaso {
         return fin == null || ahora.isBefore(fin);
     }
 
+    /** Lo que ve quien llega cuando {@link #permiteIngreso} ya no cabe. */
+    public static final String AVISO_PLAZO_VENCIDO =
+            "Ya pasó el tiempo que el docente dejó para entrar. Pídele que amplíe el plazo si todavía debes participar.";
+
     /**
      * RF-22: el primer ingreso solo cabe dentro de la tolerancia desde el inicio real
      * y mientras la ventana de la sesión siga abierta.

@@ -9,8 +9,8 @@ import com.dilema.servicio.BitacoraServicio;
 import com.dilema.servicio.ParticipacionServicio;
 import com.dilema.servicio.evaluacion.CalificacionParcial;
 import com.dilema.servicio.evaluacion.SujetoNotificador;
+import com.dilema.tiempo.Hora;
 
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,10 +34,11 @@ public abstract class CierreSesion {
         this.bitacora = bitacora;
     }
 
-    public final void cerrar(SesionCaso sesion) {
+    public final void cerrar(SesionCaso sesion, List<Usuario> convocados) {
         if (!puedeCerrar(sesion)) return;
         if (sesion.estado() == Catalogo.EstadoSesion.FINALIZADO) return;
-        for (Usuario estudiante : new ArrayList<>(sesion.grupo.estudiantes)) {
+        List<Usuario> citados = convocados == null ? List.of() : convocados;
+        for (Usuario estudiante : new ArrayList<>(citados)) {
             List<Participacion> propias = participaciones.findByEstudianteIdAndSesionId(estudiante.id, sesion.id);
             Participacion enCurso = propias.stream().filter(Participacion::enCurso).findFirst().orElse(null);
             if (enCurso != null) {
@@ -53,7 +54,7 @@ public abstract class CierreSesion {
                 if (bitacora != null) SujetoNotificador.publicarNota(ausencia, bitacora);
             }
         }
-        sesion.cierreReal = LocalDateTime.now();
+        sesion.cierreReal = Hora.ahora();
     }
 
     protected abstract boolean puedeCerrar(SesionCaso sesion);

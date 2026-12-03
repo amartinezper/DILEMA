@@ -50,10 +50,19 @@ public final class ArbolCaso {
             }
             for (Escenario escenario : caso.escenarios) new NodoEscenario(escenario).validar(errores);
             BigDecimal suma = BigDecimal.ZERO;
+            int opcionesIncompletas = 0;
             for (Escenario escenario : caso.escenarios) {
                 for (Pregunta pregunta : escenario.preguntas) {
+                    for (Opcion opcion : pregunta.opciones) {
+                        if (!new NodoOpcion(opcion).esCompleto()) opcionesIncompletas++;
+                    }
                     if (pregunta.criterio != null && pregunta.criterio.peso != null) suma = suma.add(pregunta.criterio.peso);
                 }
+            }
+            if (opcionesIncompletas == 1) {
+                errores.add("1 opción necesita texto, la explicación y el fundamento.");
+            } else if (opcionesIncompletas > 1) {
+                errores.add(opcionesIncompletas + " opciones necesitan texto, la explicación y el fundamento.");
             }
             if (suma.compareTo(new BigDecimal("5.0")) != 0) {
                 errores.add("Los pesos de la rúbrica deben sumar exactamente 5,0. Ahora suman "
@@ -145,7 +154,6 @@ public final class ArbolCaso {
                     || pregunta.criterio.peso.compareTo(new BigDecimal("5.0")) > 0) {
                 errores.add("Cada peso de la rúbrica está entre 0,0 y 5,0.");
             }
-            for (Opcion opcion : pregunta.opciones) new NodoOpcion(opcion).validar(errores);
         }
 
         @Override
@@ -184,7 +192,7 @@ public final class ArbolCaso {
             if (Texto.vacio(opcion.descripcion) || opcion.retroalimentacion == null
                     || Texto.vacio(opcion.retroalimentacion.explicacion)
                     || Texto.vacio(opcion.retroalimentacion.fundamento)) {
-                errores.add("Cada opción necesita texto, la explicación y el fundamento.");
+                errores.add("1 opción necesita texto, la explicación y el fundamento.");
             }
         }
 

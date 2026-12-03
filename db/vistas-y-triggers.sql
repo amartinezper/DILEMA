@@ -114,18 +114,28 @@ END;
 $$;
 
 -- trg_autorizacion_intento_cerrado. Solo al insertar una autorización.
--- Busca la participación y mira fin. Si no existe, o si fin está vacío, rechaza el permiso.
--- Un intento en curso o un ausente no puede recibir autorización. No crea el intento nuevo.
+-- Acepta un intento terminado (con fin) o una ausencia (sin inicio ni fin) de una sesión ya cerrada.
+-- Rechaza la participación que no existe y el intento que sigue en curso. No crea el intento nuevo.
 CREATE OR REPLACE FUNCTION fn_autorizacion_intento_cerrado() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
+    inicio_intento timestamp;
     fin_intento timestamp;
+    cierre_sesion timestamp;
 BEGIN
-    SELECT fin INTO fin_intento FROM participacion WHERE id = NEW.participacion_id;
-    IF NOT FOUND OR fin_intento IS NULL THEN
+    SELECT p.inicio, p.fin, s.cierre_real INTO inicio_intento, fin_intento, cierre_sesion
+    FROM participacion p JOIN sesion s ON s.id = p.sesion_id
+    WHERE p.id = NEW.participacion_id;
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Solo se autoriza repetir un intento ya terminado.';
     END IF;
-    RETURN NEW;
+    IF fin_intento IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
+    IF inicio_intento IS NULL AND cierre_sesion IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Solo se autoriza repetir un intento ya terminado.';
 END;
 $$;
 

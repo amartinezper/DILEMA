@@ -18,6 +18,7 @@ import com.dilema.servicio.ParticipacionServicio;
 import com.dilema.servicio.ProxyOperacion;
 import com.dilema.servicio.programacion.CierrePorDocente;
 import com.dilema.servicio.programacion.PadronConvocatoria;
+import com.dilema.tiempo.Hora;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -78,15 +79,15 @@ class CierreSesionModulo6Test {
         sesion.id = 4L;
         sesion.caso = caso;
         sesion.grupo = grupo;
-        sesion.inicioReal = LocalDateTime.now().minusHours(1);
-        sesion.fin = LocalDateTime.now().plusHours(1);
+        sesion.inicioReal = Hora.ahora().minusHours(1);
+        sesion.fin = Hora.ahora().plusHours(1);
         sesion.tiempoMaxMin = 40;
 
         Participacion enCurso = new Participacion();
         enCurso.estudiante = enCursoEstudiante;
         enCurso.sesion = sesion;
         enCurso.casoId = caso.id;
-        enCurso.inicio = LocalDateTime.now().minusMinutes(10);
+        enCurso.inicio = Hora.ahora().minusMinutes(10);
         Respuesta respuesta = new Respuesta();
         respuesta.participacion = enCurso;
         respuesta.pregunta = p1;
@@ -96,7 +97,7 @@ class CierreSesionModulo6Test {
         when(participaciones.findByEstudianteIdAndSesionId(enCursoEstudiante.id, sesion.id)).thenReturn(List.of(enCurso));
         when(participaciones.findByEstudianteIdAndSesionId(ausenteEstudiante.id, sesion.id)).thenReturn(List.of());
 
-        new CierrePorDocente(servicio, participaciones).cerrar(sesion);
+        new CierrePorDocente(servicio, participaciones).cerrar(sesion, List.of(enCursoEstudiante, ausenteEstudiante));
 
         assertNotNull(enCurso.fin);
         assertEquals(3.0, enCurso.nota(), "la nota parcial solo suma el peso de lo respondido correctamente");
@@ -125,7 +126,7 @@ class CierreSesionModulo6Test {
         Usuario ausente = sesion.grupo.estudiantes.iterator().next();
         when(participaciones.findByEstudianteIdAndSesionId(ausente.id, sesion.id)).thenReturn(List.of());
 
-        new CierrePorDocente(servicio, participaciones, bitacora).cerrar(sesion);
+        new CierrePorDocente(servicio, participaciones, bitacora).cerrar(sesion, List.of(ausente));
 
         verify(bitacora).avisar(eq(ausente), eq("CORREO"), eq("Nota del caso"), contains("0.0"));
         verify(bitacora).avisar(eq(ausente), eq("SISTEMA"), eq("Nota del caso"), contains("0.0"));
@@ -141,7 +142,7 @@ class CierreSesionModulo6Test {
         SesionCaso sesion = sesionConAusente();
         when(participaciones.findByEstudianteIdAndSesionId(any(), any())).thenReturn(List.of());
 
-        new CierrePorDocente(servicio, participaciones).cerrar(sesion);
+        new CierrePorDocente(servicio, participaciones).cerrar(sesion, new java.util.ArrayList<>(sesion.grupo.estudiantes));
 
         verify(participaciones).save(any(Participacion.class));
         verify(bitacora, never()).avisar(any(), any(), any(), any());
@@ -166,8 +167,8 @@ class CierreSesionModulo6Test {
         sesion.id = 4L;
         sesion.caso = caso;
         sesion.grupo = grupo;
-        sesion.inicioReal = LocalDateTime.now().minusHours(1);
-        sesion.fin = LocalDateTime.now().plusHours(1);
+        sesion.inicioReal = Hora.ahora().minusHours(1);
+        sesion.fin = Hora.ahora().plusHours(1);
         sesion.tiempoMaxMin = 40;
         return sesion;
     }

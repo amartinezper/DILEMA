@@ -1,25 +1,28 @@
-import { Component, DestroyRef, computed, inject, signal, viewChild, input, output } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, Directive, ElementRef, HostListener, computed, inject, signal, viewChild, input, output } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MarcoDocenteComponent } from '../shared/marco-docente.component';
+import { IconoComponent, NombreIcono } from '../shared/icono.component';
 import { EditorTextoComponent } from '../shared/editor-texto.component';
-import { Bloque, Caso, CasoResumen, Fila, Grupo, IntentoConsultado, OpcionJuego, Participacion, ParticipacionConsultada, PreguntaJuego, Sesion, SesionRealizada, mensajeError } from '../core/api.service';
+import { Bloque, Caso, CasoResumen, Fila, Grupo, IntentoConsultado, OpcionJuego, Participacion, ParticipacionConsultada, Persona, Pregunta, PreguntaJuego, Sesion, SesionRealizada, mensajeError } from '../core/api.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { AuthService } from '../core/auth.service';
 import { BusquedaService } from '../core/busqueda.service';
-import { BloqueNovela, CasoNovela, EscenaNovelaComponent, PersonajeNovela } from '../shared/novela/escena-novela.component';
-import { Asignacion } from '../shared/novela/elenco.service';
+import type { BloqueNovela, CasoNovela, PersonajeNovela } from '../shared/novela/escena-novela.component';
+import { EscenaNovelaComponent } from '../shared/novela/escena-novela.component';
+import type { Asignacion } from '../shared/novela/elenco';
 import { FONDOS_MANUALES } from '../shared/novela/escena.service';
 import { NovelaReproductorComponent } from '../shared/novela/novela-reproductor.component';
-import { ResultadosNovela, calcularResultados } from '../shared/novela/resultados';
+import { ResultadosNovela, calcularResultados, nivelDeNota } from '../shared/novela/resultados';
 import { MusicaNovelaService } from '../shared/novela/musica-novela.service';
 import { NgTemplateOutlet } from '@angular/common';
+import { PaginacionTablaComponent, paginaDe, paginaValida } from '../shared/paginacion-tabla.component';
 
 const enlaces = [
   { href: '/docente', texto: 'Inicio', exacto: true },
-  { href: '/docente/casos', texto: 'Mis Casos', exacto: true },
+  { href: '/docente/casos', texto: 'Mis casos', exacto: true },
   { href: '/docente/grupos', texto: 'Grupos', exacto: true },
   { href: '/docente/programar', texto: 'Programar', exacto: true },
   { href: '/docente/seguimiento', texto: 'Reportes' },
@@ -30,7 +33,7 @@ function opcionVacia(correcta = false) {
   return { texto: '', correcta, explicacion: '', fundamento: '' };
 }
 function preguntaVacia() {
-  return { enunciado: '', pista: '', criterio: '', peso: 0, opciones: [opcionVacia(true), opcionVacia(false)] };
+  return { enunciado: '', pista: '', criterio: '', peso: 0, opciones: [opcionVacia(), opcionVacia()] };
 }
 function horaCorta(valor: string | null | undefined) {
   if (!valor) return '—';
@@ -40,118 +43,129 @@ function horaCorta(valor: string | null | undefined) {
 }
 function casoVacio(): Caso {
   return {
-    nombre: '', desarrolloSituacional: '', contexto: '', tiempoEstimadoMin: 30, sensible: false, advertencia: '',
+    nombre: '', desarrolloSituacional: '', contexto: '', tiempoEstimadoMin: 30,
     bloques: [{ nombre: 'Escenario 1', contexto: '', preguntas: [preguntaVacia()] }],
     rubrica: [],
-    personajes: [1, 2, 3, 4].map((n) => ({ nombre: `Persona ${n}`, descripcion: '', escenarios: [0] })),
+    personajes: [],
     repartoRubrica: 'PONDERADA'
   };
 }
 
 @Component({
   selector: 'app-panel-docente',
-  imports: [MarcoDocenteComponent, RouterLink],
+  imports: [IconoComponent, MarcoDocenteComponent, RouterLink],
   template: `
-    <app-marco-docente [enlaces]="enlaces">
-      <div class="dash dash-admin">
-        <section class="dash-kpis">
-          <article class="dash-kpi">
-            <small>Casos</small>
-            <strong>{{ casos().length }}</strong>
-            <span>{{ publicados() }} publicados</span>
+    <app-marco-docente [enlaces]="enlaces" descripcion="Coordina casos, grupos y sesiones desde un solo lugar.">
+      <div class="pd-inicio">
+        <section class="pd-kpis" aria-label="Resumen">
+          <article class="pd-kpi">
+            <span class="pd-icono"><app-icono nombre="documento" [tamano]="20" /></span>
+            <div class="pd-kpi-texto"><h2>Casos</h2><p><strong>{{ casos().length }}</strong><span>{{ publicados() }} publicados</span></p></div>
           </article>
-          <article class="dash-kpi">
-            <small>Grupos</small>
-            <strong>{{ grupos().length }}</strong>
-            <span>espacios a tu cargo</span>
+          <article class="pd-kpi">
+            <span class="pd-icono"><app-icono nombre="personas" [tamano]="20" /></span>
+            <div class="pd-kpi-texto"><h2>Grupos a tu cargo</h2><p><strong>{{ grupos().length }}</strong><span>{{ estudiantesEnGrupos() === 1 ? '1 estudiante' : estudiantesEnGrupos() + ' estudiantes' }}</span></p></div>
           </article>
-          <article class="dash-kpi">
-            <small>Hoy</small>
-            <strong>{{ hoy().length }}</strong>
-            <span>{{ enCurso().length }} en curso</span>
+          <article class="pd-kpi">
+            <span class="pd-icono"><app-icono nombre="calendario" [tamano]="20" /></span>
+            <div class="pd-kpi-texto"><h2>Sesiones de hoy</h2><p><strong>{{ hoy().length }}</strong><span>{{ hoyEnCurso() }} en curso</span></p></div>
           </article>
         </section>
+        @if (aviso()) { <p class="error">{{ aviso() }}</p> }
 
-        <section class="dash-cuerpo dash-cuerpo-admin dash-cuerpo-docente">
-          <article class="dash-panel dash-panel-alto">
-            <div class="tarjeta-cabeza">
-              <h3>Agenda de hoy</h3>
-              <a class="ver-todos" routerLink="/docente/programar">Programar →</a>
+        <div class="pd-columnas">
+          <section class="pd-tarjeta" aria-labelledby="pd-titulo-proximas">
+            <div class="pd-cabeza">
+              <h2 id="pd-titulo-proximas">Próximas sesiones</h2>
+              <a class="pd-enlace" routerLink="/docente/programar">Ver todas <span aria-hidden="true">›</span></a>
             </div>
-            @if (aviso()) { <p class="error">{{ aviso() }}</p> }
-            <ol class="dash-linea">
-              @for (sesion of hoy(); track sesion.id) {
-                <li>
-                  <em>{{ hora(sesion.inicio) }}</em>
-                  <div>
-                    <strong>{{ sesion.caso }}</strong>
-                    <p class="sub">{{ sesion.grupo }} · {{ sesion.estado }} · código {{ sesion.codigo }}</p>
-                    <div class="caso-acciones agenda-acciones">
-                      @if (sesion.estado === 'SIN_INICIAR') {
-                        <button class="btn-oscuro" type="button" (click)="moverSesion(sesion.id, 'iniciar')">Iniciar</button>
-                      }
-                      @if (sesion.estado === 'EN_CURSO') {
-                        <button class="btn-suave" type="button" (click)="moverSesion(sesion.id, 'finalizar')">Finalizar</button>
-                        <a class="btn-suave" routerLink="/docente/seguimiento">Ver bitácora</a>
-                      }
-                      @if (sesion.estado === 'FINALIZADO') {
-                        <a class="btn-suave" routerLink="/docente/seguimiento">Ver reporte</a>
-                      }
-                    </div>
-                  </div>
-                </li>
-              } @empty {
-                <li class="vacia">No hay sesiones hoy. Convoca un grupo cuando el caso esté listo.</li>
-              }
-            </ol>
-          </article>
-
-          <article class="dash-panel dash-panel-alto">
-            <div class="tarjeta-cabeza">
-              <h3>Próximas</h3>
-              <a class="ver-todos" routerLink="/docente/programar">Ver todas →</a>
-            </div>
-            <ol class="dash-linea dash-linea-fecha">
-              @for (sesion of proximas(); track sesion.id) {
-                <li>
-                  <div>
-                    <strong>{{ sesion.caso }}</strong>
-                    <p class="sub">{{ cuando(sesion.inicio) }} · {{ sesion.grupo }}</p>
-                  </div>
-                </li>
-              } @empty {
-                <li class="vacia">No hay sesiones por delante.</li>
-              }
-            </ol>
-          </article>
-
-          <section class="inicio-cats dash-cats">
-            <div class="tarjeta-cabeza">
-              <h3>Flujo de trabajo</h3>
-            </div>
-            <div class="cats cuatro">
-              <a class="cat etica" routerLink="/docente/casos/nuevo">
-                <svg viewBox="0 0 24 24"><path d="M5 5.5h9.5A2.5 2.5 0 0 1 17 8v11H8.5A2.5 2.5 0 0 1 6 16.5V6.5A1 1 0 0 0 5 5.5z"/></svg>
-                <span>Diseñar</span><i>→</i>
-              </a>
-              <a class="cat social" routerLink="/docente/grupos">
-                <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="16.2" cy="9" r="2.4"/><path d="M4 19c.7-3.2 2.8-5.2 5-5.2s4.3 2 5 5.2M13.4 19c.4-2.2 1.7-3.6 3.2-3.6 1.6 0 3 1.5 3.4 3.6"/></svg>
-                <span>Agrupar</span><i>→</i>
-              </a>
-              <a class="cat psico" routerLink="/docente/programar">
-                <svg viewBox="0 0 24 24"><path d="M7 4v3M17 4v3M5 8h14M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
-                <span>Convocar</span><i>→</i>
-              </a>
-              <a class="cat tec" routerLink="/docente/seguimiento">
-                <svg viewBox="0 0 24 24"><path d="M5 19V10M10 19V5M15 19v-7M20 19V8"/></svg>
-                <span>Seguir</span><i>→</i>
-              </a>
-            </div>
+            @if (proximas().length) {
+              <ul class="pd-lista">
+                @for (sesion of proximas(); track sesion.id) {
+                  <li><a class="pd-fila pd-sesion" routerLink="/docente/programar">
+                    <span class="pd-fecha" aria-hidden="true"><b>{{ dia(sesion.inicio) }}</b><small>{{ mes(sesion.inicio) }}</small></span>
+                    <span class="pd-sesion-cuerpo">
+                      <span class="pd-texto"><strong [title]="sesion.caso">{{ sesion.caso }}</strong><small>{{ sesion.grupo }}</small></span>
+                      <span class="pd-hora">{{ horaSesion(sesion.inicio) }}</span>
+                    </span>
+                    <span class="solo-lector">{{ cuando(sesion.inicio) }}</span>
+                  </a></li>
+                }
+              </ul>
+            } @else {
+              <p class="pd-vacio">No tienes sesiones próximas <a class="pd-enlace" routerLink="/docente/programar">Programar <span aria-hidden="true">›</span></a></p>
+            }
           </section>
-        </section>
+
+          <section class="pd-tarjeta" aria-labelledby="pd-titulo-flujo">
+            <div class="pd-cabeza"><h2 id="pd-titulo-flujo">Flujo de trabajo</h2></div>
+            <ul class="pd-lista">
+              @for (paso of pasos; track paso.titulo) {
+                <li><a class="pd-fila pd-paso" [routerLink]="paso.enlace">
+                  <span class="pd-icono"><app-icono [nombre]="paso.icono" [tamano]="20" /></span>
+                  <span class="pd-texto"><strong>{{ paso.titulo }}</strong><small>{{ paso.frase }}</small></span>
+                  <span class="pd-flecha" aria-hidden="true">›</span>
+                </a></li>
+              }
+            </ul>
+          </section>
+        </div>
       </div>
     </app-marco-docente>
-  `
+  `,
+  styles: [`
+    .pd-inicio { position: relative; z-index: 1; display: grid; gap: 20px; container-type: inline-size; min-width: 0; }
+    .pd-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .pd-kpi { display: flex; align-items: center; gap: 14px; min-height: 72px; min-width: 0; box-sizing: border-box; padding: 14px 18px;
+      background: #fff; border: 1px solid #e6edf8; border-radius: 18px; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+    .pd-icono { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; background: #eef4ff; color: #1f5cf0; }
+    .pd-icono app-icono { display: grid; }
+    .pd-kpi-texto { min-width: 0; }
+    .pd-kpi h2 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.3; color: #7a86a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pd-kpi p { margin: 0; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+    .pd-kpi strong { font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--dl-tinta); }
+    .pd-kpi p span { font-size: 12.5px; color: #7a86a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .pd-columnas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+    .pd-tarjeta { min-width: 0; padding: 18px 18px 10px; background: #fff; border: 1px solid #e6edf8; border-radius: 18px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+    .pd-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+    .pd-cabeza h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--dl-tinta); }
+    .pd-enlace { flex: none; color: #1f5cf0; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .pd-enlace:hover { text-decoration: underline; }
+    .pd-lista { list-style: none; margin: 0; padding: 0; }
+    .pd-lista li + li { border-top: 1px solid #f0f4fa; }
+    .pd-fila { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 8px; margin: 0 -8px; border-radius: 12px;
+      color: inherit; text-decoration: none; }
+    .pd-fila:hover { background: #f8fbff; }
+    .pd-fila:focus-visible, .pd-enlace:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; }
+    .pd-texto { flex: 1; min-width: 0; display: grid; gap: 2px; }
+    .pd-texto strong { font-size: 14px; color: var(--dl-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pd-texto small { font-size: 12.5px; color: #7a86a3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pd-sesion-cuerpo { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+    .pd-sesion-cuerpo .pd-texto { flex: 1 1 150px; }
+    .pd-sesion strong { font-weight: 600; }
+    .pd-paso strong { font-weight: 700; }
+    .pd-fecha { flex: none; width: 52px; height: 52px; display: grid; place-content: center; justify-items: center; border-radius: 14px; background: #f3f7fe; }
+    .pd-fecha b { font-size: 18px; font-weight: 800; line-height: 1.1; color: var(--dl-tinta); }
+    .pd-fecha small { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #1f5cf0; }
+    .pd-hora { flex: none; padding: 5px 10px; border-radius: 999px; background: #eef4ff; color: #1747c2; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+    .pd-flecha { flex: none; font-size: 22px; line-height: 1; color: #b3c0da; }
+    .pd-paso:hover .pd-flecha { color: #1f5cf0; }
+    .pd-vacio { margin: 0; padding: 22px 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13.5px; color: #6b7690; }
+
+    @container (max-width: 640px) {
+      .pd-kpis, .pd-columnas { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 767.98px) {
+      .pd-kpis { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .pd-columnas { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .pd-tarjeta { padding: 16px 14px 8px; }
+      .pd-sesion-cuerpo .pd-texto { flex-basis: 220px; }
+      .pd-hora { padding: 3px 9px; }
+      .pd-paso small { white-space: normal; }
+    }
+  `]
 })
 export class PanelDocenteComponent {
   enlaces = enlaces;
@@ -162,6 +176,12 @@ export class PanelDocenteComponent {
   sesiones = signal<Sesion[]>([]);
   grupos = signal<Grupo[]>([]);
   aviso = signal('');
+  readonly pasos: { titulo: string; frase: string; icono: NombreIcono; enlace: string }[] = [
+    { titulo: 'Diseñar', frase: 'Crea un caso con su historia y sus decisiones', icono: 'documento', enlace: '/docente/casos/nuevo' },
+    { titulo: 'Agrupar', frase: 'Abre grupos y matricula estudiantes', icono: 'personas', enlace: '/docente/grupos' },
+    { titulo: 'Convocar', frase: 'Agenda un caso publicado con un grupo', icono: 'calendario', enlace: '/docente/programar' },
+    { titulo: 'Seguir', frase: 'Bitácora en vivo y reportes', icono: 'grafica', enlace: '/docente/seguimiento' }
+  ];
   constructor() { this.refrescar(); }
   refrescar() {
     this.http.get<CasoResumen[]>('/api/docente/casos').subscribe((dato) => this.casos.set(dato));
@@ -186,10 +206,16 @@ export class PanelDocenteComponent {
   publicados() {
     return this.casos().filter((caso) => caso.estado === 'PUBLICADO').length;
   }
-  enCurso() {
-    return this.sesiones().filter((sesion) => sesion.estado === 'EN_CURSO');
-  }
   hoy() { return this.sesiones().filter((sesion) => this.mismoDia(sesion.inicio)); }
+  /** Sesiones de hoy que están en curso (la línea de la tarjeta "Sesiones de hoy"). */
+  hoyEnCurso() { return this.hoy().filter((sesion) => sesion.estado === 'EN_CURSO').length; }
+  /** Estudiantes distintos matriculados en los grupos del docente. */
+  estudiantesEnGrupos() { return new Set(this.grupos().flatMap((g) => (g.estudiantes ?? []).map((e) => e.id))).size; }
+  etiquetaEstado(estado: string) {
+    if (estado === 'EN_CURSO') return 'En curso';
+    if (estado === 'FINALIZADO') return 'Finalizada';
+    return 'Sin iniciar';
+  }
   proximas() { return this.sesiones().filter((sesion) => sesion.estado !== 'FINALIZADO' && !this.mismoDia(sesion.inicio)).slice(0, 4); }
   hora(iso: string) {
     const fecha = new Date(iso);
@@ -203,6 +229,22 @@ export class PanelDocenteComponent {
     if (Number.isNaN(fecha.getTime())) return iso;
     return fecha.toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
+  /** Cuadrito de fecha de "Próximas sesiones": "25" y "NOV". */
+  dia(iso: string) {
+    const fecha = new Date(iso);
+    return Number.isNaN(fecha.getTime()) ? '—' : String(fecha.getDate());
+  }
+  mes(iso: string) {
+    const fecha = new Date(iso);
+    if (Number.isNaN(fecha.getTime())) return '';
+    return fecha.toLocaleString('es-CO', { month: 'short' }).replace('.', '').toUpperCase();
+  }
+  /** "5:26 p. m." */
+  horaSesion(iso: string) {
+    const fecha = new Date(iso);
+    if (Number.isNaN(fecha.getTime())) return '';
+    return fecha.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s+/g, '\u00a0');
+  }
   private mismoDia(iso: string) {
     const fecha = new Date(iso);
     if (Number.isNaN(fecha.getTime())) return false;
@@ -214,24 +256,29 @@ export class PanelDocenteComponent {
 /** Paginación de Mis casos, Grupos y Programar: "1–6 de 14" y ‹ 1 2 3 ›. Solo pagina en el navegador. */
 @Component({
   selector: 'app-paginacion-gp',
+  imports: [IconoComponent],
   template: `
     @if (total() > 0) {
-      <nav class="gp-paginacion" [attr.aria-label]="'Paginación de ' + que()">
+      <nav class="gp-paginacion" [class.simple]="simple()" [attr.aria-label]="'Paginación de ' + que()">
         <p class="gp-pag-texto">{{ prefijo() }}{{ desde() }}–{{ hasta() }} de {{ total() }}{{ sufijo() }}</p>
         @if (paginas() > 1) {
           <div class="gp-pag-botones">
-            <button type="button" class="gp-pag" [disabled]="pagina() === 1" (click)="cambiar.emit(pagina() - 1)"
-              [attr.aria-label]="'Página anterior de ' + que()">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>
-            </button>
+            @if (flechas()) {
+              <button type="button" class="gp-pag" [disabled]="pagina() === 1" (click)="cambiar.emit(pagina() - 1)"
+                [attr.aria-label]="'Página anterior de ' + que()">
+                <app-icono nombre="atras" [tamano]="18" />
+              </button>
+            }
             @for (n of numeros(); track n) {
               <button type="button" class="gp-pag" [class.actual]="n === pagina()" [attr.aria-current]="n === pagina() ? 'page' : null"
                 [attr.aria-label]="'Página ' + n" (click)="cambiar.emit(n)">{{ n }}</button>
             }
-            <button type="button" class="gp-pag" [disabled]="pagina() === paginas()" (click)="cambiar.emit(pagina() + 1)"
-              [attr.aria-label]="'Página siguiente de ' + que()">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
-            </button>
+            @if (flechas()) {
+              <button type="button" class="gp-pag" [disabled]="pagina() === paginas()" (click)="cambiar.emit(pagina() + 1)"
+                [attr.aria-label]="'Página siguiente de ' + que()">
+                <app-icono nombre="flecha" [tamano]="18" />
+              </button>
+            }
           </div>
         }
       </nav>
@@ -241,13 +288,19 @@ export class PanelDocenteComponent {
     .gp-paginacion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
     .gp-pag-texto { margin: 0; font-size: 13px; color: #6b7690; }
     .gp-pag-botones { display: flex; gap: 6px; }
-    .gp-pag { width: 40px; height: 40px; display: inline-grid; place-items: center; border-radius: 10px; border: 1px solid #d5dbe7;
+    .gp-pag { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 8px; border: 1px solid #e6ecf6;
       background: #fff; color: #1a2744; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
     .gp-pag svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .gp-pag:hover:not(:disabled):not(.actual) { border-color: #9fb0d0; }
-    .gp-pag.actual { background: #0a1733; border-color: #0a1733; color: #fff; }
+    .gp-pag.actual { background: var(--dl-degradado); border-color: var(--dl-azul-fuerte); color: #fff; }
     .gp-pag:disabled { opacity: .45; cursor: default; }
     .gp-pag:focus-visible { outline: 3px solid rgba(59,108,255,.35); outline-offset: 2px; }
+    .simple .gp-pag-texto { font-size: 12.5px; color: #7a86a3; }
+    .simple .gp-pag-botones { gap: 4px; }
+    .simple .gp-pag { width: 30px; height: 30px; border-color: transparent; background: transparent; color: #4d5b7c; font-size: 13px; transform: none; }
+    .simple .gp-pag:hover:not(.actual):not(:disabled) { border-color: transparent; background: #f3f6fc; }
+    .simple .gp-pag svg { width: 13px; height: 13px; }
+    .simple .gp-pag.actual { background: var(--gp-pag-activa, #fff); border-color: var(--gp-pag-activa-borde, #e3eaf6); color: #1f5cf0; }
   `]
 })
 export class PaginacionGpComponent {
@@ -260,6 +313,9 @@ export class PaginacionGpComponent {
   readonly sufijo = input('');
   /** Cuántos números de página se ven a la vez (en la columna angosta de grupos, 3). */
   readonly maxNumeros = input(5);
+  /** Números sin cajas: la página activa en blanco con el número azul (Mis casos y Grupos). */
+  readonly simple = input(false);
+  readonly flechas = input(true);
   readonly cambiar = output<number>();
   readonly paginas = computed(() => Math.max(1, Math.ceil(this.total() / this.porPagina())));
   readonly desde = computed(() => this.total() ? (this.pagina() - 1) * this.porPagina() + 1 : 0);
@@ -284,13 +340,13 @@ const ESTILOS_GP = `
   .gp-titulo > div { min-width: 0; flex: 1 1 auto; }
   .gp-titulo h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.03em; color: #1a2744; }
   .gp-titulo p { margin: 4px 0 0; font-size: 14px; color: #6b7894; }
-  .gp-tarjeta { background: #fff; border: 1px solid #e6ebf5; border-radius: 22px; box-shadow: 0 1px 3px rgba(16, 24, 40, .05); }
-  .gp-btn { min-height: 36px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  .gp-tarjeta { background: #fff; border: 1px solid #e6ecf6; border-radius: 14px; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+  .gp-btn { min-height: 36px; padding: 0 16px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; text-decoration: none; flex: 0 0 auto; }
-  .gp-btn-oscuro { background: #0a1733; color: #fff; border: 1px solid #0a1733; }
-  .gp-btn-oscuro:hover { background: #16325c; }
-  .gp-btn-borde { background: #fff; color: #1a2744; border: 1px solid #d5dbe7; font-weight: 600; }
-  .gp-btn-borde:hover { border-color: #9fb0d0; }
+  .gp-btn-oscuro { background: var(--dl-degradado); color: #fff; border: 1px solid var(--dl-azul-fuerte); font-weight: 700; }
+  .gp-btn-oscuro:hover { filter: brightness(1.06); }
+  .gp-btn-borde { background: #fff; color: var(--dl-azul); border: 1.5px solid var(--dl-azul); font-weight: 650; }
+  .gp-btn-borde:hover { background: #f2f6ff; }
   .gp-btn-peligro { background: #fff; color: #b42318; border: 1px solid #f1c4bf; font-weight: 600; }
   .gp-btn-peligro:hover { background: #fff5f4; }
   .gp-btn-peligro-solido { background: #b42318; color: #fff; border: 1px solid #b42318; }
@@ -299,7 +355,7 @@ const ESTILOS_GP = `
   .gp-btn:focus-visible, .gp-tarjeta button:focus-visible, .gp-tarjeta a:focus-visible {
     outline: 3px solid rgba(59, 108, 255, .35); outline-offset: 2px; }
   .gp-campo { display: grid; gap: 6px; min-width: 0; }
-  .gp-campo > span { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #3d4a66; }
+  .gp-campo > span { font-size: 13px; font-weight: 650; color: #33415c; }
   .gp-campo input, .gp-campo select, .gp-campo textarea { width: 100%; box-sizing: border-box; min-height: 42px; padding: 0 14px;
     border: 1px solid #d5dbe7; border-radius: 12px; background: #fff; color: #1a2744; font: inherit; font-size: 14px; }
   .gp-campo textarea { min-height: 84px; padding: 12px 14px; resize: vertical; }
@@ -310,16 +366,16 @@ const ESTILOS_GP = `
   .gp-buscar { position: relative; display: block; }
   .gp-buscar svg { position: absolute; left: 14px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%);
     fill: none; stroke: #6b7690; stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
-  .gp-buscar input { width: 100%; box-sizing: border-box; min-height: 36px; padding: 0 14px 0 40px; border: 1px solid #d5dbe7;
-    border-radius: 12px; background: #f8fafd; color: #1a2744; font: inherit; font-size: 13px; }
+  .gp-buscar input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 14px 0 40px; border: 1px solid #e6ecf6;
+    border-radius: 999px; background: #fff; color: #1a2744; font: inherit; font-size: 13px; }
   .gp-error { margin: 0; padding: 12px 16px; border-radius: 12px; background: #fff1f0; color: #9b1c12; border: 1px solid #f6cdc8; }
   .gp-ok { margin: 0; padding: 12px 16px; border-radius: 12px; background: #ecf8f1; color: #17603f; border: 1px solid #c6e9d5; }
-  .gp-tabla-marco { border: 1px solid #e6ebf5; border-radius: 16px; overflow: hidden; }
+  .gp-tabla-marco { border: 1px solid #e6ecf6; border-radius: 14px; overflow: hidden; background: #fff; }
   .gp-tabla-scroll { overflow-x: auto; }
   .gp-tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
-  .gp-tabla th { padding: 13px 18px; text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
-    color: #3d4a66; background: #f6f8fc; border-bottom: 1px solid #e6ebf5; white-space: nowrap; }
-  .gp-tabla td { padding: 15px 18px; border-bottom: 1px solid #edf1f7; color: #1a2744; vertical-align: middle; }
+  .gp-tabla th { padding: 12px 16px; text-align: left; font-size: 12.5px; font-weight: 650;
+    color: #6b778f; background: #fafbfe; border-bottom: 1px solid #edf1f8; white-space: nowrap; }
+  .gp-tabla td { padding: 11px 16px; border-bottom: 1px solid #f0f3f9; color: var(--dl-tinta); vertical-align: middle; white-space: nowrap; }
   .gp-tabla tr:last-child td { border-bottom: 0; }
   .gp-tabla .gp-dc { text-align: right; white-space: nowrap; overflow-wrap: normal; width: 1%; }
   .gp-vacio { color: #6b7690; }
@@ -327,164 +383,150 @@ const ESTILOS_GP = `
 `;
 
 type FiltroCaso = 'TODOS' | 'BORRADOR' | 'PUBLICADO' | 'ARCHIVADO';
-type OrdenCaso = 'recientes' | 'nombre' | 'estado';
 const ETIQUETA_CASO: Record<string, string> = { BORRADOR: 'Borrador', PUBLICADO: 'Publicado', ARCHIVADO: 'Archivado' };
 
 @Component({
   selector: 'app-casos',
-  imports: [MarcoDocenteComponent, RouterLink, FormsModule, PaginacionGpComponent],
+  imports: [IconoComponent, MarcoDocenteComponent, RouterLink, FormsModule, PaginacionGpComponent],
   host: { '(document:click)': 'cerrarMenu()', '(document:keydown.escape)': 'cerrarMenu(true)' },
   template: `
-    <app-marco-docente [enlaces]="enlaces">
-      <section class="gp">
-        <header class="gp-titulo">
-          <div>
-            <h1>Mis casos</h1>
-            <p>Diseña, publica y reabre el editor de cada caso.</p>
-          </div>
-          <a class="gp-btn gp-btn-oscuro gp-btn-pildora gp-nuevo" routerLink="/docente/casos/nuevo">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg> Crear caso
-          </a>
-        </header>
-        @if (!puedeEditar()) {
-          <p class="gp-error">La administración debe asignarte el permiso Editar para guardar o publicar casos.</p>
-        }
-        @if (error()) { <p class="gp-error" role="alert">{{ error() }}</p> }
-        @if (ok()) { <p class="gp-ok" role="status">{{ ok() }}</p> }
+    <app-marco-docente [enlaces]="enlaces" [compacto]="true" descripcion="Diseña, publica y reabre el editor de cada caso.">
+      @if (!puedeEditar()) {
+        <p class="gp-error">La administración debe asignarte el permiso Editar para guardar o publicar casos.</p>
+      }
+      @if (error()) { <p class="gp-error" role="alert">{{ error() }}</p> }
+      @if (ok()) { <p class="gp-ok" role="status">{{ ok() }}</p> }
 
-        <section class="gp-tarjeta mc-listado" aria-labelledby="titulo-listado">
-          <h2 id="titulo-listado" class="solo-lector">Listado</h2>
-          <div class="mc-barra">
-            <div class="mc-filtros" role="group" aria-label="Filtrar por estado">
-              @for (f of filtros; track f.valor) {
-                <button type="button" [attr.aria-pressed]="filtroEstado() === f.valor" (click)="filtrar(f.valor)">
-                  {{ f.texto }} <span>({{ cuenta(f.valor) }})</span>
-                </button>
-              }
-            </div>
-            <div class="mc-herramientas">
-              <label class="gp-buscar mc-buscar">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-                <span class="solo-lector">Buscar caso</span>
-                <input type="search" placeholder="Buscar caso" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); pagina.set(1)" />
-              </label>
-              <label class="mc-orden">
-                <span>Ordenar</span>
-                <select [ngModel]="orden()" (ngModelChange)="orden.set($event); pagina.set(1)">
-                  <option value="recientes">Más recientes</option>
-                  <option value="nombre">Nombre A–Z</option>
-                  <option value="estado">Estado</option>
-                </select>
-              </label>
-            </div>
+      <div class="mc-contenido">
+        <!-- Pestañas de estado a la izquierda; buscador y "+ Crear caso" a la derecha. -->
+        <div class="mc-barra">
+          <div class="mc-pestanas" role="group" aria-label="Filtrar por estado">
+            @for (f of filtros; track f.valor) {
+              <button type="button" class="mc-pestana" [class.activa]="filtroEstado() === f.valor" [attr.aria-pressed]="filtroEstado() === f.valor"
+                (click)="filtrar(f.valor)">
+                {{ f.texto }} <span class="mc-cuenta">{{ conteo(f.valor) }}</span>
+              </button>
+            }
           </div>
+          <div class="mc-acciones">
+            <label class="mc-buscar">
+              <app-icono nombre="buscar" [tamano]="16" />
+              <span class="solo-lector">Buscar caso por nombre</span>
+              <input type="search" placeholder="Buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); pagina.set(1)" />
+            </label>
+            <a class="adm-boton mc-crear" routerLink="/docente/casos/nuevo"><app-icono nombre="mas" [tamano]="18" /> Crear caso</a>
+          </div>
+        </div>
 
-          @if (paginaCasos().length) {
-            <ul class="mc-rejilla">
-              @for (caso of paginaCasos(); track caso.id) {
-                <li class="mc-caso" [attr.data-estado]="caso.estado">
-                  <div class="mc-franja"><span class="mc-estado">{{ etiqueta(caso.estado) }}</span></div>
-                  <div class="mc-cuerpo">
-                    <h3 [title]="caso.nombre">{{ caso.nombre }}</h3>
-                    <p>{{ caso.bloques }} {{ caso.bloques === 1 ? 'escenario' : 'escenarios' }} · {{ caso.preguntas }} {{ caso.preguntas === 1 ? 'pregunta' : 'preguntas' }} · {{ caso.tiempoEstimadoMin }} min</p>
-                  </div>
-                  <div class="mc-pie">
-                    <a class="mc-abrir" [routerLink]="['/docente/casos', caso.id]" [attr.aria-label]="'Abrir editor de ' + caso.nombre">
-                      Abrir editor <span aria-hidden="true">›</span>
-                    </a>
-                    <div class="mc-menu-ancla" (click)="$event.stopPropagation()">
-                      <button type="button" class="mc-mas" [id]="'mc-mas-' + caso.id" aria-haspopup="menu"
-                        [attr.aria-expanded]="menuAbierto() === caso.id" [attr.aria-label]="'Más acciones de ' + caso.nombre"
-                        (click)="alternarMenu(caso.id)">
-                        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg>
-                      </button>
-                      @if (menuAbierto() === caso.id) {
-                        <div class="mc-menu" role="menu" [attr.aria-label]="'Acciones de ' + caso.nombre" (keydown)="teclaMenu($event)">
-                          <a role="menuitem" [routerLink]="['/docente/casos', caso.id]">Abrir editor</a>
-                          <button type="button" role="menuitem" (click)="duplicar(caso)">Duplicar</button>
-                          @if (puedePublicar(caso)) { <button type="button" role="menuitem" (click)="transicion(caso, 'publicar')">Publicar</button> }
-                          @if (puedeVolverBorrador(caso)) { <button type="button" role="menuitem" (click)="transicion(caso, 'despublicar')">Volver a borrador</button> }
-                          @if (puedeArchivar(caso)) { <button type="button" role="menuitem" (click)="transicion(caso, 'archivar')">Archivar</button> }
-                        </div>
-                      }
+        @if (!visibles().length) {
+          <p class="mc-vacio">{{ cargando() ? 'Cargando casos…' : busqueda().trim() || filtro.texto().trim() ? 'Ningún caso coincide con la búsqueda.' : filtroEstado() === 'TODOS' ? 'Todavía no tienes casos.' : 'No hay casos en este estado.' }}</p>
+        } @else {
+          <!-- Clic en la fila: abre el editor; el "⋯" no. -->
+          <ul class="mc-filas">
+            @for (caso of paginaCasos(); track caso.id) {
+              <li class="mc-fila" [attr.data-estado]="caso.estado" (click)="abrir(caso)">
+                <div class="mc-fila-texto">
+                  <a class="mc-nombre" [routerLink]="['/docente/casos', caso.id]" (click)="$event.stopPropagation()" [title]="caso.nombre">{{ caso.nombre }}</a>
+                  <small>{{ caso.bloques }} {{ caso.bloques === 1 ? 'escenario' : 'escenarios' }} · {{ caso.preguntas }} {{ caso.preguntas === 1 ? 'pregunta' : 'preguntas' }} · {{ caso.tiempoEstimadoMin }} min</small>
+                </div>
+                <span class="mc-estado" [attr.data-estado]="caso.estado"><i aria-hidden="true"></i>{{ etiqueta(caso.estado) }}</span>
+                <div class="mc-menu-ancla" (click)="$event.stopPropagation()">
+                  <button type="button" class="mc-mas" [id]="'mc-mas-' + caso.id" aria-haspopup="menu"
+                    [attr.aria-expanded]="menuAbierto() === caso.id" [attr.aria-label]="'Más acciones de ' + caso.nombre"
+                    (click)="alternarMenu(caso.id, $event)">
+                    <app-icono nombre="puntos" [tamano]="20" />
+                  </button>
+                  @if (menuAbierto() === caso.id) {
+                    <div class="mc-menu" role="menu" [attr.aria-label]="'Acciones de ' + caso.nombre" (keydown)="teclaMenu($event)"
+                      [style.top.px]="menuPos().top" [style.bottom.px]="menuPos().bottom" [style.right.px]="menuPos().right">
+                      <a role="menuitem" [routerLink]="['/docente/casos', caso.id]">Abrir editor</a>
+                      <button type="button" role="menuitem" (click)="duplicar(caso)">Duplicar</button>
+                      @if (puedePublicar(caso)) { <button type="button" role="menuitem" (click)="transicion(caso, 'publicar')">Publicar</button> }
+                      @if (puedeVolverBorrador(caso)) { <button type="button" role="menuitem" (click)="transicion(caso, 'despublicar')">Volver a borrador</button> }
+                      @if (puedeArchivar(caso)) { <button type="button" role="menuitem" class="peligro" (click)="transicion(caso, 'archivar')">Archivar</button> }
                     </div>
-                  </div>
-                </li>
-              }
-            </ul>
-          } @else {
-            <p class="mc-vacio">{{ cargando() ? 'Cargando casos…' : busqueda().trim() || filtro.texto().trim() ? 'Ningún caso coincide con la búsqueda.' : filtroEstado() === 'TODOS' ? 'Todavía no tienes casos.' : 'No hay casos en este estado.' }}</p>
-          }
-          <app-paginacion-gp [total]="filtrados().length" [pagina]="pagina()" [porPagina]="9" que="casos" sufijo=" casos"
-            (cambiar)="pagina.set($event)" />
-        </section>
-      </section>
+                  }
+                </div>
+                <span class="mc-flecha" aria-hidden="true"><app-icono nombre="flecha" [tamano]="18" /></span>
+              </li>
+            }
+          </ul>
+          <app-paginacion-gp class="mc-paginacion" [total]="visibles().length" [pagina]="paginaActual()" [porPagina]="porPagina"
+            [simple]="true" [flechas]="false" prefijo="Mostrando " que="casos" (cambiar)="pagina.set($event)" />
+        }
+      </div>
     </app-marco-docente>
   `,
   styles: [ESTILOS_GP + `
-    .gp-nuevo {
-      min-height: 36px; padding: 0 16px; flex: 0 0 auto;
-      box-shadow: none; border: 3px solid rgba(255, 255, 255, .92) !important;
-    }
-    .gp-nuevo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-    .mc-listado { padding: 22px 24px 20px; display: grid; gap: 20px; }
-    .mc-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
-    .mc-filtros { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; border-radius: 999px; background: #f1f4fa; }
-    .mc-filtros button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: #1a2744;
-      font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-    .mc-filtros button span { color: #6b7690; }
-    .mc-filtros button[aria-pressed="true"] { background: #0a1733; color: #fff; font-weight: 700; }
-    .mc-filtros button[aria-pressed="true"] span { color: #c9d3ea; }
-    .mc-filtros button:focus-visible { outline: 3px solid rgba(59, 108, 255, .35); outline-offset: 1px; }
-    .mc-herramientas { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; }
-    .mc-buscar { flex: 0 0 260px; }
-    .mc-orden { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #5b6680; }
-    .mc-orden select { min-height: 36px; padding: 0 12px; border: 1px solid #d5dbe7; border-radius: 12px; background: #fff;
-      color: #1a2744; font: inherit; font-size: 13px; cursor: pointer; }
-    .mc-orden select:focus { outline: none; border-color: #3b6cff; box-shadow: 0 0 0 3px rgba(59, 108, 255, .18); }
-    .mc-rejilla { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-    .mc-caso { position: relative; display: grid; grid-template-rows: auto 1fr auto; border: 1px solid #e6ebf5; border-radius: 18px;
-      background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .05); }
-    .mc-caso:hover { box-shadow: 0 6px 18px rgba(16, 24, 40, .08); }
-    .mc-franja { height: 64px; display: flex; align-items: flex-start; justify-content: flex-end; padding: 12px 14px;
-      border-radius: 17px 17px 0 0; background: #e6ecfb; }
-    .mc-caso[data-estado="PUBLICADO"] .mc-franja { background: #ddf3ea; }
-    .mc-caso[data-estado="ARCHIVADO"] .mc-franja { background: #eceef2; }
-    .mc-estado { padding: 4px 12px; border-radius: 999px; background: #fff; font-size: 12.5px; font-weight: 700; color: #2f5bd3;
-      box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
-    .mc-caso[data-estado="PUBLICADO"] .mc-estado { color: #1b6f45; }
-    .mc-caso[data-estado="ARCHIVADO"] .mc-estado { color: #4b5565; }
-    .mc-cuerpo { padding: 16px 18px 14px; display: grid; gap: 8px; align-content: start; }
-    .mc-cuerpo h3 { margin: 0; min-height: 2.6em; font-size: 15px; font-weight: 650; line-height: 1.3; color: #0f1b3d;
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .mc-cuerpo p { margin: 0; font-size: 13.5px; color: #5b6680; }
-    .mc-pie { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px 6px 8px; border-top: 1px solid #edf1f7; }
-    .mc-abrir { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 10px;
-      color: #0a1733; font-size: 13px; font-weight: 650; text-decoration: none; }
-    .mc-abrir span { font-size: 18px; line-height: 1; }
-    .mc-abrir:hover { background: #f1f4fa; }
-    .mc-abrir:focus-visible, .mc-mas:focus-visible, .mc-menu a:focus-visible { outline: 3px solid rgba(59, 108, 255, .35); outline-offset: 2px; }
-    .mc-menu-ancla { position: relative; }
-    .mc-mas { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent;
-      color: #5b6680; cursor: pointer; }
-    .mc-mas svg { width: 18px; height: 18px; fill: currentColor; }
-    .mc-mas:hover, .mc-mas[aria-expanded="true"] { background: #f1f4fa; color: #0f1b3d; }
-    .mc-menu { position: absolute; right: 0; bottom: 46px; z-index: 20; min-width: 180px; padding: 6px; display: grid; gap: 2px;
-      background: #fff; border: 1px solid #e6ebf5; border-radius: 12px; box-shadow: 0 12px 28px rgba(16, 24, 40, .16); }
-    .mc-menu a, .mc-menu button { min-height: 40px; display: flex; align-items: center; padding: 0 12px; text-align: left; border: 0;
-      border-radius: 8px; background: transparent; color: #1a2744; font: inherit; font-size: 14.5px; text-decoration: none; cursor: pointer; }
-    .mc-menu a:hover, .mc-menu button:hover, .mc-menu button:focus-visible { background: #f1f4fa; outline: none; }
-    .mc-vacio { margin: 0; padding: 36px 12px; text-align: center; color: #5b6680; border: 1px dashed #d5dbe7; border-radius: 16px; }
-    @media (max-width: 1200px) {
-      .mc-rejilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .mc-herramientas { flex-wrap: wrap; }
-    }
-    @media (max-width: 720px) {
-      .mc-rejilla { grid-template-columns: minmax(0, 1fr); }
-      .mc-listado { padding: 16px 14px; }
-      .mc-herramientas, .mc-buscar { width: 100%; flex: 1 1 100%; }
-      .mc-orden { width: 100%; }
-      .mc-orden select { flex: 1; }
+    .mc-contenido { position: relative; z-index: 1; display: grid; gap: 8px; min-width: 0; }
+
+    /* Barra: pestañas, buscador y "+ Crear caso" en una sola línea, con la línea fina debajo. */
+    .mc-barra { display: flex; align-items: center; gap: 16px; min-width: 0; border-bottom: 1px solid #e3eaf6; }
+    .mc-pestanas { align-self: stretch; display: flex; gap: 28px; min-width: 0; }
+    .mc-pestana { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 -1px; padding: 0; border: 0; border-bottom: 2px solid transparent;
+      background: none; color: #4d5b7c; font: inherit; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: none; }
+    .mc-pestana:hover, .mc-pestana:active { color: var(--dl-tinta); transform: none; }
+    .mc-pestana.activa { color: var(--dl-tinta); border-bottom-color: #1f5cf0; }
+    .mc-cuenta { min-width: 18px; padding: 1px 6px; box-sizing: border-box; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+      line-height: 16px; text-align: center; color: #9aa6c0; background: #edf1f8; }
+    .mc-pestana.activa .mc-cuenta { color: #fff; background: #1f5cf0; }
+    .mc-acciones { margin-left: auto; display: flex; align-items: center; gap: 20px; padding-bottom: 8px; flex: 0 0 auto; }
+    .mc-buscar { display: flex; align-items: center; gap: 8px; width: 170px; height: 40px; color: #7a86a3; border-bottom: 1px solid transparent; }
+    .mc-buscar:focus-within { border-bottom-color: #1f5cf0; }
+    .mc-buscar svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .mc-barra .mc-buscar input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent;
+      box-shadow: none; outline: none; font: inherit; font-size: 13.5px; color: var(--dl-tinta); }
+    .mc-barra .mc-buscar input[type="search"]::placeholder { color: #7a86a3; }
+    .mc-crear { flex: none; }
+
+    /* Filas sin tarjeta: nombre y datos, estado, "⋯" y "›". */
+    .mc-filas { list-style: none; margin: 0; padding: 0; }
+    .mc-fila { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto auto; grid-template-areas: "texto estado mas flecha";
+      align-items: center; gap: 8px 12px; padding: 15px 8px 15px 6px; border-bottom: 1px solid #eaf0f8; border-radius: 12px; cursor: pointer;
+      transition: background .12s ease; }
+    .mc-fila:hover { background: #fff; }
+    .mc-fila-texto { grid-area: texto; display: grid; gap: 3px; min-width: 0; }
+    .mc-nombre { min-width: 0; font-size: 14.5px; font-weight: 700; line-height: 1.35; color: var(--dl-tinta); text-decoration: none;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mc-fila-texto small { font-size: 12.5px; color: #7a86a3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mc-estado { grid-area: estado; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: #5b6b8c; white-space: nowrap; }
+    .mc-estado i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #9fb2d6; }
+    .mc-estado[data-estado="PUBLICADO"] { color: #17683d; }
+    .mc-estado[data-estado="PUBLICADO"] i { background: #22a55a; }
+    .mc-flecha { grid-area: flecha; display: grid; place-items: center; color: #b3c0da; transition: color .12s ease; }
+    .mc-flecha svg { width: 16px; height: 16px; }
+    .mc-fila:hover .mc-flecha { color: #1f5cf0; }
+    .mc-paginacion { display: block; padding-top: 14px; }
+    .mc-nombre:focus-visible, .mc-mas:focus-visible, .mc-menu a:focus-visible, .mc-pestana:focus-visible, .mc-crear:focus-visible {
+      outline: 3px solid #7aa7ff; outline-offset: 2px; border-radius: 6px; }
+
+    .mc-menu-ancla { grid-area: mas; position: relative; }
+    .mc-mas { width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent;
+      color: #8a97b4; cursor: pointer; box-shadow: none; }
+    .mc-mas:hover, .mc-mas[aria-expanded="true"] { background: #e6eefc; color: var(--dl-tinta); transform: none; }
+    /* Fijo a la ventana: no lo recorta el panel. */
+    .mc-menu { position: fixed; z-index: 50; min-width: 180px; padding: 4px; display: grid; gap: 2px; cursor: default;
+      background: #fff; border: 1px solid #e6ecf6; border-radius: 10px; box-shadow: 0 8px 20px rgba(16, 24, 40, .10); }
+    .mc-menu a, .mc-menu button { min-height: 36px; display: flex; align-items: center; padding: 0 12px; text-align: left; border: 0;
+      border-radius: 7px; background: transparent; color: var(--dl-tinta); font: inherit; font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .mc-menu a:hover, .mc-menu button:hover, .mc-menu button:focus-visible { background: #f2f6ff; outline: none; }
+    .mc-menu .peligro { color: #a4271b; }
+    .mc-menu .peligro:hover { background: #fdf1f0; }
+    .mc-vacio { margin: 0; padding: 36px 12px; text-align: center; color: #5b6782; border: 1px dashed #d6deec; border-radius: 14px; background: #fff; }
+    @media (max-width: 767.98px) {
+      /* Celular: pestañas deslizables con la línea fina; debajo, buscador y "+ Crear caso" a lo ancho. */
+      .mc-barra { flex-direction: column; align-items: stretch; gap: 10px; border-bottom: 0; }
+      .mc-pestanas { gap: 22px; height: 42px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid #e3eaf6; }
+      .mc-pestanas::-webkit-scrollbar { display: none; }
+      .mc-pestana { flex: none; margin-bottom: 0; }
+      .mc-acciones { margin-left: 0; flex-direction: column; align-items: stretch; gap: 10px; padding-bottom: 0; }
+      .mc-buscar { width: 100%; border-bottom-color: #e3eaf6; }
+      .mc-crear { width: 100%; }
+      /* Fila: nombre (hasta 2 líneas) y datos; el estado en otra línea; "⋯" y "›" a la derecha. */
+      .mc-fila { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "texto mas flecha" "estado mas flecha";
+        gap: 6px 4px; padding: 14px 4px 14px 6px; }
+      .mc-nombre { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+      .mc-fila-texto small { white-space: normal; }
     }
   `]
 })
@@ -498,40 +540,51 @@ export class CasosComponent {
   cargando = signal(true);
   error = signal('');
   ok = signal('');
-  /** Filtro, búsqueda, orden, página y menú "⋯" (en el navegador, con lo que ya llegó del backend). */
+  /** Pestañas de estado, búsqueda y menú "⋯" (en el navegador, con lo que ya llegó del backend). */
   readonly filtros: { valor: FiltroCaso; texto: string }[] = [
-    { valor: 'TODOS', texto: 'Todos' }, { valor: 'BORRADOR', texto: 'Borradores' },
-    { valor: 'PUBLICADO', texto: 'Publicados' }, { valor: 'ARCHIVADO', texto: 'Archivados' }
+    { valor: 'TODOS', texto: 'Todos' }, { valor: 'PUBLICADO', texto: 'Publicados' },
+    { valor: 'BORRADOR', texto: 'Borradores' }, { valor: 'ARCHIVADO', texto: 'Archivados' }
   ];
+  readonly porPagina = 7;
+  pagina = signal(1);
   filtroEstado = signal<FiltroCaso>('TODOS');
   busqueda = signal('');
-  orden = signal<OrdenCaso>('recientes');
-  pagina = signal(1);
   menuAbierto = signal<number | null>(null);
-  readonly filtrados = computed(() => {
-    const estado = this.filtroEstado();
+  /** Posición del menú "⋯" (fijo a la ventana, para que la lista no lo recorte). */
+  menuPos = signal<{ top: number | null; bottom: number | null; right: number }>({ top: null, bottom: null, right: 0 });
+  /** "Todos" son publicados y borradores; los archivados solo salen en su pestaña. */
+  private delEstado(c: CasoResumen, estado: FiltroCaso) { return estado === 'TODOS' ? c.estado !== 'ARCHIVADO' : c.estado === estado; }
+  conteo(estado: FiltroCaso) { return this.casos().filter((c) => this.delEstado(c, estado)).length; }
+  /** Pestaña y búsqueda por nombre; siempre los más recientes primero (el backend no envía fecha: el id más alto es el último creado). */
+  readonly visibles = computed(() => {
     const q = (this.busqueda() + ' ' + this.filtro.texto()).trim().toLowerCase();
-    const lista = this.casos().filter((c) => (estado === 'TODOS' || c.estado === estado)
-      && (!q || q.split(/\s+/).every((t) => c.nombre.toLowerCase().includes(t) || (ETIQUETA_CASO[c.estado] ?? c.estado).toLowerCase().includes(t))));
-    const rango: Record<string, number> = { PUBLICADO: 0, BORRADOR: 1, ARCHIVADO: 2 };
-    const porNombre = (a: CasoResumen, b: CasoResumen) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
-    // "Más recientes": el backend no envía fecha; el id más alto es el último creado.
-    if (this.orden() === 'nombre') return [...lista].sort(porNombre);
-    if (this.orden() === 'estado') return [...lista].sort((a, b) => (rango[a.estado] ?? 9) - (rango[b.estado] ?? 9) || porNombre(a, b));
-    return [...lista].sort((a, b) => b.id - a.id);
+    const estado = this.filtroEstado();
+    return this.casos()
+      .filter((c) => this.delEstado(c, estado) && (!q || q.split(/\s+/).every((t) => c.nombre.toLowerCase().includes(t))))
+      .sort((a, b) => b.id - a.id);
   });
-  readonly paginaCasos = computed(() => paginar(this.filtrados(), this.pagina(), 9));
+  readonly paginaActual = computed(() => paginaValida(this.pagina(), this.visibles().length, this.porPagina));
+  readonly paginaCasos = computed(() => paginaDe(this.visibles(), this.paginaActual(), this.porPagina));
   puedeEditar() { return this.auth.puede('EDITAR'); }
   constructor() { this.cargar(); }
   etiqueta(estado: string) { return ETIQUETA_CASO[estado] ?? estado; }
-  cuenta(estado: FiltroCaso) { return estado === 'TODOS' ? this.casos().length : this.casos().filter((c) => c.estado === estado).length; }
   filtrar(estado: FiltroCaso) { this.filtroEstado.set(estado); this.pagina.set(1); }
+  /** Clic en la fila: abre el editor (el "⋯" y el nombre detienen el clic). */
+  abrir(caso: CasoResumen) { this.router.navigate(['/docente/casos', caso.id]); }
   // Mismas reglas que los botones del editor.
   puedePublicar(c: CasoResumen) { return this.auth.puede('EDITAR') && (c.estado === 'BORRADOR' || c.estado === 'ARCHIVADO'); }
   puedeVolverBorrador(c: CasoResumen) { return this.auth.puede('EDITAR') && c.estado === 'PUBLICADO'; }
   puedeArchivar(c: CasoResumen) { return this.auth.puede('EDITAR') && c.estado === 'PUBLICADO'; }
-  alternarMenu(id: number) {
+  alternarMenu(id: number, evento?: MouseEvent) {
     const abrir = this.menuAbierto() !== id;
+    if (abrir && evento) {
+      // Abre hacia abajo, o hacia arriba si no cabe; alineado al borde derecho del botón.
+      const b = (evento.currentTarget as HTMLElement).getBoundingClientRect();
+      const abajo = innerHeight - b.bottom > 200;
+      this.menuPos.set({ top: abajo ? b.bottom + 4 : null, bottom: abajo ? null : innerHeight - b.top + 4, right: innerWidth - b.right });
+      // Al desplazar la página el menú se cerraría lejos de su botón: se cierra.
+      document.addEventListener('scroll', () => this.menuAbierto.set(null), { capture: true, once: true });
+    }
     this.menuAbierto.set(abrir ? id : null);
     if (abrir) setTimeout(() => document.querySelector<HTMLElement>('.mc-menu [role="menuitem"]')?.focus());
   }
@@ -573,8 +626,6 @@ export class CasosComponent {
       next: (dato) => {
         this.casos.set(dato);
         this.cargando.set(false);
-        const paginas = Math.max(1, Math.ceil(this.filtrados().length / 9));
-        if (this.pagina() > paginas) this.pagina.set(paginas);
       },
       error: (falla) => { this.cargando.set(false); this.error.set(mensajeError(falla)); }
     });
@@ -597,66 +648,320 @@ const ROLES_AYUDA = [
 /** Roles que ya implican un género (si no se eligió género en la lista). */
 const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
 
+/** Caja de texto que empieza en una línea y crece con lo escrito. `edTope` limita el alto y luego hace scroll. */
+@Directive({ selector: 'textarea[edCrece]' })
+export class CreceDirective implements AfterViewInit {
+  private readonly el = inject(ElementRef<HTMLTextAreaElement>);
+  readonly edTope = input<string>('');
+
+  ngAfterViewInit() {
+    this.ajustar();
+    queueMicrotask(() => this.ajustar());
+    setTimeout(() => this.ajustar());
+  }
+
+  @HostListener('input')
+  ajustar() {
+    const nodo = this.el.nativeElement;
+    const tope = Number(this.edTope()) || 0;
+    nodo.style.height = 'auto';
+    const alto = nodo.scrollHeight;
+    nodo.style.height = `${tope > 0 ? Math.min(alto, tope) : alto}px`;
+    nodo.style.overflowY = tope > 0 && alto > tope ? 'auto' : 'hidden';
+  }
+}
+
 @Component({
   selector: 'app-editor-caso',
+  host: { '(document:click)': 'menuAcciones.set(false)', '(document:keydown.escape)': 'menuAcciones.set(false)' },
   imports: [MatButtonModule, MatCardModule, MarcoDocenteComponent, FormsModule, RouterLink, EditorTextoComponent, EscenaNovelaComponent,
-    NovelaReproductorComponent, NgTemplateOutlet],
+    NovelaReproductorComponent, NgTemplateOutlet, CreceDirective],
   styles: [`
     .personaje-fila { display: grid; gap: 12px; }
-    .ayudas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-    .ayudas select { flex: 1 1 110px; min-width: 0; padding: 8px 10px; font: inherit; font-size: .85rem; border: 1px solid var(--line, #e6ebf5); border-radius: 12px; background: white; }
+    .ayudas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 0; }
+    .ayudas select { min-width: 0; width: 100%; padding: 8px 10px; font: inherit; font-size: .85rem; border: 1px solid #e1e9f6; border-radius: 12px; background: #f8fbff; }
     .personaje-pie { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; }
     .aparece { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .85rem; }
-    .aparece .chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 1px solid var(--navy-line, #cfd8ee); background: #fff; color: #0a1733; border-radius: 999px; cursor: pointer; font-weight: 650; }
+    .aparece .chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border: 1px solid var(--dl-borde, #cfd8ee); background: #fff; color: var(--dl-tinta, #0a1733); border-radius: 999px; cursor: pointer; font-weight: 650; }
     .entendido { font-size: .8rem; color: #5b6b8c; font-weight: 600; }
     .entendido.falta { color: #8b93a7; font-weight: 400; }
     .escena-controles { flex-wrap: wrap; gap: 8px; align-items: flex-start; }
     .acciones-editor { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
     .campo-cabeza { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .insertar { padding: 0 16px; height: 36px; font: inherit; font-size: 13px; border: 1px solid #c5ccd6; border-radius: 12px; background: #0a1733; color: #fff; cursor: pointer; font-weight: 650; display: inline-flex; align-items: center; box-shadow: 0 0 8px rgba(27, 36, 55, .035); }
+    .insertar { padding: 0 16px; height: 34px; font: inherit; font-size: 13px; border: 1.5px solid var(--dl-azul); border-radius: 999px; background: #fff; color: var(--dl-azul); cursor: pointer; font-weight: 650; display: inline-flex; align-items: center; box-shadow: none; }
     .form-dialogo { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; padding: 12px; border-radius: 16px; background: #fff; border: 1px solid var(--line, #e6ebf5); }
     .form-dialogo select, .form-dialogo input { padding: 8px 10px; font: inherit; border: 1px solid var(--line, #e6ebf5); border-radius: 12px; }
     .form-dialogo input { flex: 1 1 220px; min-width: 0; }
-    .form-dialogo button { padding: 0 16px; height: 36px; font: inherit; font-size: 13px; border: 1px solid #c5ccd6; border-radius: 12px; background: #0a1733; color: #fff; cursor: pointer; font-weight: 650; box-shadow: 0 0 8px rgba(27, 36, 55, .035); }
-    .form-dialogo button:last-child { background: #0a1733; color: #fff; border: 1px solid #c5ccd6; }
+    .form-dialogo button { padding: 0 16px; height: 36px; font: inherit; font-size: 13px; border: 0; border-radius: 999px; background: var(--dl-degradado, #2563eb); color: #fff; cursor: pointer; font-weight: 700; box-shadow: none; }
+    .form-dialogo button:last-child { background: #fff; color: var(--dl-azul); border: 1.5px solid var(--dl-azul); }
     .ayuda-dialogo { display: block; margin-top: 4px; font-size: .78rem; color: #6b7280; }
-    .modal-vista { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #0f141c; color: #f3f3f3; }
-    .modal-cabeza { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; background: #0a1733; }
-    .modal-cabeza .cerrar, .modal-cabeza .musica { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px;
-      border-radius: 999px; border: 1px solid #cfd8ee; background: #fff; color: #0a1733; font: inherit; font-weight: 650; line-height: 1.5; cursor: pointer; }
-    /* "Música" va a la izquierda de "Cerrar", los dos pegados a la derecha. */
-    .modal-cabeza .musica + .cerrar { margin-left: 0; }
-    .modal-cabeza .musica svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-    .modal-cabeza .musica .parlante { fill: currentColor; }
-    .modal-cabeza .cerrar:focus-visible, .modal-cabeza .musica:focus-visible { outline: 2px solid #9fe3d9; outline-offset: 2px; }
-    .modal-cuerpo { flex: 1; overflow: auto; padding: 12px 16px; }
-    @media (max-width: 768px) {
-      .pasos { display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-      .pasos button { flex: 0 0 auto; }
+    /* Libreta del caso: fondo azul claro; la libreta trae sus pestañas (Música, Pantalla, Salir). */
+    .modal-vista { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #d8e5ff; color: #1c2541; }
+    .modal-cuerpo { flex: 1; overflow: auto; padding: 18px 22px 22px; }
+    .ed { min-width: 0; max-width: 100%; }
+    .ed-barra {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px 16px;
+      background: #fff; border: 1px solid #e6edf8; border-radius: 18px; padding: 14px 20px; min-width: 0;
+    }
+    .ed-barra-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .ed-barra-acciones > * { transform: none; }
+    .ed-cuerpo { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+    .ed-pasos {
+      display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 10px;
+      background: #fff; border: 1px solid #e6edf8; border-radius: 18px; min-width: 0;
+    }
+    .tablero-caso .ed-pasos button {
+      display: flex !important; align-items: center; justify-content: flex-start !important; gap: 10px;
+      width: 100%; height: auto !important; min-height: 44px; padding: 8px 10px !important; margin: 0;
+      border: 0 !important; border-radius: 12px !important; background: transparent !important; box-shadow: none !important;
+      color: #1a2744 !important; font-size: 13.5px !important; font-weight: 700 !important; text-align: left; white-space: normal;
+      transform: none !important;
+    }
+    .tablero-caso .ed-pasos button:hover { background: #f6f9ff !important; transform: none !important; }
+    .tablero-caso .ed-pasos button.activa { background: #eef4ff !important; color: #1747c2 !important; border-color: transparent !important; }
+    .ed-num {
+      width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%;
+      background: #eef2f9; color: #4d5b7c; font-size: 12px; font-weight: 800;
+    }
+    .ed-pasos button.activa .ed-num { background: #1f5cf0; color: #fff; }
+    .ed-paso-nombre { min-width: 0; line-height: 1.25; }
+    .ed-panel {
+      background: #fff; border: 1px solid #e6edf8; border-radius: 18px; padding: 18px 20px 22px; min-width: 0;
+    }
+    .ed-panel .caso-vista { gap: 20px; }
+    .ed-panel .caso-titulo { display: grid; gap: 4px; padding-bottom: 14px; margin: 0; border-bottom: 1px solid #f0f4fa; }
+    .ed-panel .caso-titulo.ed-titulo-fila { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .ed-panel .caso-titulo h2 {
+      margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.02em; text-transform: none; color: #1a2744;
+    }
+    .ed-panel .caso-titulo .sub, .ed-panel .sub { margin: 0; font-size: 14px; line-height: 1.45; color: #6b7894; }
+    .ed-panel .caso-casilla {
+      background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; gap: 14px; min-width: 0;
+    }
+    .ed-panel h3.ed-seccion {
+      margin: 0 !important; font-size: 12px !important; font-weight: 700 !important; letter-spacing: .04em !important;
+      text-transform: uppercase !important; color: #6b7894 !important;
+    }
+    .ed-bloque-titulo { font-size: 15px; font-weight: 700; color: #1a2744; line-height: 1.3; }
+    .ed-lista { display: grid; gap: 12px; min-width: 0; }
+    .ed-barra-paso { display: flex; justify-content: flex-end; }
+    .ed-enlace {
+      border: 0 !important; background: transparent !important; box-shadow: none !important;
+      padding: 0 !important; height: auto !important; min-height: 0 !important; width: auto !important;
+      color: #1f5cf0 !important; font: inherit; font-size: 13px !important; font-weight: 650 !important;
+      cursor: pointer; white-space: nowrap;
+    }
+    .ed-enlace:hover { text-decoration: underline; transform: none !important; }
+    .ed-fila-nombre { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 14px; }
+    .ed-criterio-peso { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 14px; align-items: start; }
+    .ed-par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    .ed-persona-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; }
+    .ed-panel .caso-etiqueta,
+    .ed-panel label span {
+      color: #4d5b7c !important; font-size: 12.5px !important; font-weight: 600 !important;
+      text-transform: none !important; letter-spacing: 0 !important; line-height: 1.3;
+    }
+    .ed-panel .caso-campo input:not([type="checkbox"]):not([type="radio"]),
+    .ed-panel .caso-campo select,
+    .ed-panel .ayudas select,
+    .ed-panel .caso-campo textarea,
+    .ed-panel .editor-area {
+      font-size: 14px !important; line-height: 1.45; color: #1a2744;
+    }
+    .ed-panel .caso-campo input:not([type="checkbox"]):not([type="radio"]),
+    .ed-panel .caso-campo select,
+    .ed-panel .ayudas select {
+      height: 40px !important; background: #f8fbff !important; border: 1px solid #e1e9f6 !important;
+      border-radius: 12px !important; box-shadow: none !important; padding: 0 12px !important; box-sizing: border-box;
+    }
+    .ed-panel .caso-campo textarea,
+    .ed-panel textarea.ed-crece {
+      background: #f8fbff !important; border: 1px solid #e1e9f6 !important; border-radius: 12px !important;
+      box-shadow: none !important; box-sizing: border-box; width: 100%;
+    }
+    .ed-panel textarea.ed-crece {
+      display: block; min-height: 40px !important; height: 40px; padding: 9px 12px !important;
+      line-height: 20px !important; resize: none !important; overflow: hidden;
+    }
+    .ed-panel .editor { border: 1px solid #e1e9f6 !important; border-radius: 14px !important; box-shadow: none !important; overflow: hidden; background: #fff; }
+    .ed-panel .editor-area {
+      min-height: 104px !important; max-height: 320px; overflow: auto; padding: 12px 14px; line-height: 1.45;
+    }
+    .ed-panel .editor-bar { background: #f8fbff; }
+    .ed-editor-bloque { display: grid; gap: 4px; min-width: 0; }
+    .ed-editor-bloque .ayuda-dialogo { margin: 0 !important; }
+    .ed-editor-plano {
+      border: 1px solid #e1e9f6; border-radius: 14px; overflow: hidden; background: #fff; min-width: 0;
+      display: flex; flex-direction: column;
+    }
+    .ed-editor-plano .editor-bar {
+      display: flex; justify-content: flex-end; align-items: center; min-height: 36px; padding: 4px 8px;
+      background: #f8fbff; border-bottom: 1px solid #e1e9f6;
+    }
+    .ed-panel .ed-editor-plano textarea.ed-crece {
+      display: block; width: 100%; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+      background: #fff !important; resize: none !important; min-height: 104px !important; height: auto; max-height: 320px;
+      padding: 12px 14px !important; font-size: 14px !important; line-height: 1.45 !important;
+    }
+    .ed-panel .insertar {
+      height: 28px !important; min-height: 28px !important; padding: 0 12px !important; border-radius: 999px !important;
+      border: 1.5px solid #1f5cf0 !important; background: #fff !important; color: #1f5cf0 !important;
+      box-shadow: none !important; font-size: 12px !important; font-weight: 700 !important;
+    }
+    .ed-panel .insertar:hover { background: #f2f6ff !important; transform: none !important; }
+    .ed-quitar {
+      display: inline-flex !important; align-items: center; gap: 6px;
+      border: 0 !important; background: transparent !important; box-shadow: none !important;
+      padding: 0 !important; height: auto !important; min-height: 0 !important; width: auto !important;
+      color: #6b7894 !important; font: inherit; font-size: 13px !important; font-weight: 650 !important;
+      cursor: pointer; white-space: nowrap;
+    }
+    .ed-quitar:hover { color: #4d5b7c !important; transform: none !important; }
+    .ed-quitar svg { display: block; flex: none; }
+    .ed-agregar {
+      width: 100%; min-height: 48px; padding: 12px 16px;
+      border: 1.5px dashed #1f5cf0 !important; border-radius: 14px !important; background: #f8fbff !important; color: #1747c2 !important;
+      box-shadow: none !important; font: inherit; font-size: 14px !important; font-weight: 700 !important; cursor: pointer;
+    }
+    .ed-agregar:hover { background: #eef4ff !important; transform: none !important; }
+    .ed-suave {
+      display: inline-flex !important; align-items: center; justify-content: center;
+      min-height: 36px; height: auto !important; width: auto !important; padding: 0 16px !important;
+      border: 0 !important; border-radius: 999px !important; background: #eef4ff !important; color: #1747c2 !important;
+      box-shadow: none !important; font: inherit; font-size: 13.5px !important; font-weight: 700 !important; cursor: pointer;
+    }
+    .ed-suave:hover { background: #e3edff !important; transform: none !important; }
+    .ed-acordeon, .ed-panel .ed-persona, .ed-panel .ed-boceto {
+      border: 1px solid #e6edf8; border-radius: 16px; background: #fff; min-width: 0;
+    }
+    .ed-panel .ed-persona, .ed-panel .ed-boceto { display: grid; gap: 14px; padding: 14px 16px; }
+    .ed-acordeon-cabeza { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 12px 14px; min-width: 0; }
+    .ed-acordeon-toggle {
+      flex: 1 1 200px; min-width: 0; display: flex; align-items: flex-start; gap: 8px;
+      border: 0; background: transparent; box-shadow: none; padding: 0; margin: 0; height: auto; min-height: 0;
+      text-align: left; cursor: pointer; color: inherit; font: inherit;
+    }
+    .ed-acordeon-toggle:hover { transform: none; }
+    .ed-acordeon-textos { min-width: 0; display: grid; gap: 2px; flex: 1; }
+    .ed-preview { font-size: 13px; color: #6b7894; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ed-acordeon-lado { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-left: auto; max-width: 100%; }
+    .ed-acordeon-cuerpo { display: grid; gap: 14px; padding: 0 14px 14px; min-width: 0; }
+    .ed-chevron { width: 16px; height: 16px; flex: none; margin-top: 2px; color: #6b7894; transition: transform .15s ease; }
+    .ed-chevron.abierto { transform: rotate(90deg); }
+    .ed-chevron-abajo { transform: rotate(90deg); }
+    .ed-chevron-abajo.abierto { transform: rotate(-90deg); }
+    .ed-chip {
+      display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px;
+      background: #eef2f9; color: #4d5b7c; font-size: 12px; font-weight: 700; white-space: nowrap;
+    }
+    .ed-chip-alerta { background: #fff1e0; color: #b45309; }
+    .ed-contexto { background: #f4f7fb; border-radius: 12px; padding: 10px 12px; min-width: 0; }
+    .ed-contexto-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+      border: 0; background: transparent; box-shadow: none; padding: 0; margin: 0; height: auto; min-height: 0;
+      color: #4d5b7c; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; text-align: left;
+    }
+    .ed-contexto-btn:hover { transform: none; }
+    .ed-contexto-cuerpo { margin-top: 8px; color: #3d4b68; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+    :host ::ng-deep .ed-contexto-cuerpo p,
+    :host ::ng-deep .ed-contexto-cuerpo ul,
+    :host ::ng-deep .ed-contexto-cuerpo ol { margin: 0 0 8px; }
+    :host ::ng-deep .ed-contexto-cuerpo :last-child { margin-bottom: 0; }
+    .ed-opciones { display: grid; gap: 12px; }
+    .ed-panel .caso-subgrupo {
+      display: grid; gap: 14px; padding: 12px 14px; border: 1px solid #e6edf8; border-radius: 16px;
+      background: #fff; box-shadow: none; min-width: 0;
+    }
+    .ed-panel .caso-subgrupo.ed-correcta { background: #f6fcf8; border-color: #bfe8cf; }
+    .ed-opcion-linea { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+    .ed-letra {
+      width: 28px; height: 28px; margin-top: 24px; display: grid; place-items: center; border-radius: 50%;
+      background: #eef2f9; color: #1a2744; font-size: 13px; font-weight: 800;
+    }
+    .ed-opcion-linea .check { margin-top: 26px; white-space: nowrap; }
+    .ed-panel .caso-subgrupo > .ed-quitar { justify-self: end; }
+    .ed-reparto-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+    .ed-reparto {
+      display: inline-flex; gap: 4px; padding: 4px; width: max-content; max-width: 100%;
+      background: #f4f7fb; border-radius: 12px;
+    }
+    .ed-reparto button {
+      height: 36px; min-height: 36px; padding: 0 16px; border: 0; border-radius: 10px;
+      background: transparent; color: #4d5b7c; box-shadow: none; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .ed-reparto button.activa { background: #1f5cf0; color: #fff; }
+    .ed-reparto button:hover { transform: none; }
+    .ed-tabla { display: grid; min-width: 0; }
+    .ed-tabla-cabeza, .ed-tabla-fila, .ed-tabla-total {
+      display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 120px; gap: 12px; align-items: center; min-width: 0;
+    }
+    .ed-tabla-cabeza {
+      padding-bottom: 8px; color: #4d5b7c; font-size: 12.5px; font-weight: 600; letter-spacing: 0;
+    }
+    .ed-tabla-fila, .ed-tabla-total { padding: 12px 0; border-top: 1px solid #f0f4fa; }
+    .ed-tabla-fila span, .ed-tabla-cabeza span { min-width: 0; overflow-wrap: anywhere; }
+    .ed-tabla-fila .ed-criterio { color: #6b7894; font-size: 14px; }
+    .ed-panel .ed-tabla-fila input {
+      height: 40px !important; width: 120px !important; text-align: right; font-size: 14px !important;
+      background: #f8fbff !important; border: 1px solid #e1e9f6 !important; border-radius: 12px !important;
+      box-shadow: none !important; padding: 0 12px !important; box-sizing: border-box;
+    }
+    .ed-tabla-total strong { width: 120px !important; text-align: right; font-size: 14px; }
+    .ed-tabla-total span { grid-column: 1 / 3; text-align: right; font-weight: 700; color: #1a2744; }
+    .ed-tabla-total strong { font-weight: 800; }
+    .ed-panel .ed-estado-actual {
+      background: #f8fbff; border: 1px solid #e6edf8; border-radius: 16px; padding: 16px; gap: 12px;
+    }
+    .ed .ficha-estado-cabeza h3.ed-bloque-titulo {
+      margin: 0; flex: 1 1 180px; font-size: 15px !important; font-weight: 700 !important;
+      text-transform: none !important; letter-spacing: 0 !important; color: #1a2744;
+    }
+    .ed-panel .ficha-estado { border-top: 0; padding-top: 0; }
+    @media (max-width: 1099.98px) {
+      .ed-cuerpo { grid-template-columns: minmax(0, 1fr); }
+      .ed-pasos { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .tablero-caso .ed-pasos button { width: auto; flex: 0 0 auto; }
+      .ed-paso-nombre { white-space: nowrap; }
+    }
+    @media (max-width: 767.98px) {
+      .ed-barra { flex-direction: column; align-items: stretch; }
+      .ed-barra-acciones { display: grid; grid-template-columns: 1fr 1fr; }
+      .ed-barra-acciones > * { width: 100% !important; min-width: 0; }
+      .ed-fila-nombre, .ed-criterio-peso, .ed-par, .ed-opcion-linea, .ed-persona-grid, .ayudas,
+      .ed-tabla-cabeza, .ed-tabla-fila, .ed-tabla-total { grid-template-columns: minmax(0, 1fr); }
+      .ed-tabla-total span { grid-column: auto; text-align: left; }
+      .ed-tabla-fila input, .ed-tabla-total strong { width: 120px !important; }
+      .ed-letra, .ed-opcion-linea .check { margin-top: 0; }
+      .ed-panel .resumen-cifras { grid-template-columns: minmax(0, 1fr); max-width: none; }
       .modal-cuerpo { padding: 8px; }
     }
   `],
   template: `
-    <app-marco-docente [enlaces]="enlaces">
-      <section class="tablero tablero-caso">
-        <header class="saludo">
-          <h1>{{ caso.nombre || 'Crear caso de estudio clínico' }}</h1>
-          <p>Diseña la historia, las escenas y las decisiones del caso.</p>
-          <div class="acciones-editor">
-            <button class="btn-oscuro" type="button" (click)="abrirVistaPrevia($any($event.currentTarget))">Vista previa</button>
-            <a class="btn-oscuro" routerLink="/docente/casos">Volver</a>
+    <app-marco-docente [enlaces]="enlaces" [descripcion]="descripcionEditor()">
+      <section class="tablero tablero-caso ed">
+        <div class="ed-barra">
+          <a class="adm-volver" routerLink="/docente/casos"><span aria-hidden="true">‹</span> Volver a mis casos</a>
+          <div class="ed-barra-acciones">
+            <button class="adm-boton-contorno" type="button" (click)="abrirVistaPrevia($any($event.currentTarget))">Vista previa</button>
+            <button class="btn-suave" type="button" (click)="vistaPrevia.set(!vistaPrevia())">Previsualizar</button>
+            @if (!bloqueado()) { <button class="btn-oscuro" type="button" (click)="guardar()">Guardar borrador</button> }
           </div>
-        </header>
-        <div class="pasos">
-          @for (paso of pasos; track paso.id) {
-            <button type="button" [class.activa]="activo() === paso.id" (click)="irA(paso.id)">{{ paso.texto }}</button>
-          }
         </div>
         @if (!puedeEditar()) {
           <p class="error">La administración debe asignarte el permiso Editar para guardar o publicar este caso.</p>
         }
         @if (error()) { <p class="error">{{ error() }}</p> }
         @if (ok()) { <p class="ok">{{ ok() }}</p> }
+        <div class="ed-cuerpo">
+        <div class="pasos ed-pasos">
+          @for (paso of pasos; track paso.id; let i = $index) {
+            <button type="button" [class.activa]="activo() === paso.id" (click)="irA(paso.id)">
+              <span class="ed-num">{{ i + 1 }}</span>
+              <span class="ed-paso-nombre">{{ paso.texto }}</span>
+            </button>
+          }
+        </div>
+        <div class="ed-panel">
 
         @if (activo() === 'estructura') {
           <div class="caso-vista">
@@ -665,38 +970,32 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
               <p class="sub">Nombre, desarrollo y contexto del caso.</p>
             </header>
             <section class="caso-casilla">
-              <h3>Datos del caso</h3>
-              <label class="caso-campo">
-                <span class="caso-etiqueta">Nombre</span>
-                <input [(ngModel)]="caso.nombre" [disabled]="bloqueado()" />
-              </label>
-              <label class="caso-campo">
-                <span class="caso-etiqueta">Tiempo estimado (min)</span>
-                <input type="number" [(ngModel)]="caso.tiempoEstimadoMin" [disabled]="bloqueado()" />
-              </label>
-              <div class="caso-casilla-check">
-                <label class="check"><input type="checkbox" [(ngModel)]="caso.sensible" [disabled]="bloqueado()" /> <span>Contenido sensible (el estudiante verá una advertencia)</span></label>
-              </div>
-              @if (caso.sensible) {
+              <h3 class="ed-seccion">Datos del caso</h3>
+              <div class="ed-fila-nombre">
                 <label class="caso-campo">
-                  <span class="caso-etiqueta">Advertencia</span>
-                  <textarea [(ngModel)]="caso.advertencia" [disabled]="bloqueado()" placeholder="Texto que verá el estudiante antes de entrar"></textarea>
+                  <span class="caso-etiqueta">Nombre</span>
+                  <input [(ngModel)]="caso.nombre" [disabled]="bloqueado()" />
                 </label>
-              }
-            </section>
-            <section class="caso-casilla">
-              <div class="campo-cabeza">
-                <h3>Desarrollo situacional</h3>
-                @if (!bloqueado()) { <button type="button" class="insertar" (click)="abrirInsertar('desarrollo')">Insertar diálogo</button> }
+                <label class="caso-campo ed-tiempo">
+                  <span class="caso-etiqueta">Tiempo estimado (min)</span>
+                  <input type="number" [(ngModel)]="caso.tiempoEstimadoMin" [disabled]="bloqueado()" />
+                </label>
               </div>
-              @if (insertando() === 'desarrollo') {
-                <ng-container *ngTemplateOutlet="formDialogo; context: { $implicit: 'desarrollo' }" />
-              }
-              <app-editor #editorDesarrollo [(valor)]="caso.desarrolloSituacional" [bloqueado]="bloqueado()" />
-              <small class="ayuda-dialogo">{{ ayudaDialogo }}</small>
             </section>
             <section class="caso-casilla">
-              <h3>Contexto</h3>
+              <h3 class="ed-seccion">Desarrollo situacional</h3>
+              <div class="ed-editor-bloque">
+                @if (insertando() === 'desarrollo') {
+                  <ng-container *ngTemplateOutlet="formDialogo; context: { $implicit: 'desarrollo' }" />
+                }
+                <app-editor #editorDesarrollo [(valor)]="caso.desarrolloSituacional" [bloqueado]="bloqueado()">
+                  @if (!bloqueado()) { <button type="button" class="insertar" (click)="abrirInsertar('desarrollo')">Insertar diálogo</button> }
+                </app-editor>
+                <small class="ayuda-dialogo">{{ ayudaDialogo }}</small>
+              </div>
+            </section>
+            <section class="caso-casilla">
+              <h3 class="ed-seccion">Contexto</h3>
               <app-editor [(valor)]="caso.contexto" [bloqueado]="bloqueado()" />
             </section>
           </div>
@@ -704,103 +1003,169 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
 
         @if (activo() === 'escenas') {
           <div class="caso-vista">
-            <header class="caso-titulo">
-              <h2>Escenas y contexto</h2>
-              <p class="sub">Cada escena lleva su contexto. Las decisiones se arman en el siguiente paso.</p>
-            </header>
-            @for (bloque of caso.bloques; track $index) {
-              <section class="caso-casilla">
-                <h3>Escenario {{ $index + 1 }}</h3>
-                <label class="caso-campo">
-                  <span class="caso-etiqueta">Nombre del escenario</span>
-                  <input [(ngModel)]="bloque.nombre" [disabled]="bloqueado()" />
-                </label>
-                <div class="caso-campo">
-                  <div class="campo-cabeza">
-                    <span class="caso-etiqueta">Contexto situacional</span>
-                    @if (!bloqueado()) { <button type="button" class="insertar" (click)="abrirInsertar('bloque-' + $index)">Insertar diálogo</button> }
-                  </div>
-                  @if (insertando() === 'bloque-' + $index) {
-                    <ng-container *ngTemplateOutlet="formDialogo; context: { $implicit: { bloque: $index, area: ctx } }" />
-                  }
-                  <textarea #ctx [(ngModel)]="bloque.contexto" [disabled]="bloqueado()"
-                    [attr.aria-label]="'Contexto situacional del escenario ' + ($index + 1)"></textarea>
-                  <small class="ayuda-dialogo">{{ ayudaDialogo }}</small>
-                </div>
-                @if (!bloqueado()) {
-                  <div class="caso-acciones">
-                    <button class="btn-oscuro" type="button" (click)="caso.bloques.splice($index, 1)">Quitar escenario</button>
-                  </div>
-                }
-              </section>
-            }
-            @if (!bloqueado()) {
-              <div class="caso-acciones">
-                <button class="btn-oscuro" type="button" (click)="agregarBloque()">Agregar escenario académico</button>
+            <header class="caso-titulo ed-titulo-fila">
+              <div>
+                <h2>Escenas y contexto</h2>
+                <p class="sub">Cada escena lleva su contexto. Las decisiones se arman en el siguiente paso.</p>
               </div>
+              @if (caso.bloques.length) {
+                <button type="button" class="ed-enlace" (click)="alternarTodasEscenas()">{{ todasEscenasAbiertas() ? 'Cerrar todo' : 'Abrir todo' }}</button>
+              }
+            </header>
+            <div class="ed-lista">
+              @for (bloque of caso.bloques; track $index) {
+                <section class="ed-acordeon">
+                  <div class="ed-acordeon-cabeza">
+                    <button type="button" class="ed-acordeon-toggle" (click)="alternarEscena($index)" [attr.aria-expanded]="escenaAbierta($index)">
+                      <svg class="ed-chevron" [class.abierto]="escenaAbierta($index)" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                      <span class="ed-acordeon-textos">
+                        <span class="ed-bloque-titulo">{{ $index + 1 }} · {{ bloque.nombre || 'Escenario' }}</span>
+                        @if (!escenaAbierta($index) && primeraLinea(bloque.contexto)) {
+                          <span class="ed-preview">{{ primeraLinea(bloque.contexto) }}</span>
+                        }
+                      </span>
+                    </button>
+                    @if (!bloqueado()) {
+                      <button class="ed-quitar" type="button" (click)="quitarBloque($index)">
+                        <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar escenario
+                      </button>
+                    }
+                  </div>
+                  @if (escenaAbierta($index)) {
+                    <div class="ed-acordeon-cuerpo">
+                      <label class="caso-campo">
+                        <span class="caso-etiqueta">Nombre del escenario</span>
+                        <input [(ngModel)]="bloque.nombre" [disabled]="bloqueado()" />
+                      </label>
+                      <div class="caso-campo">
+                        <span class="caso-etiqueta">Contexto situacional</span>
+                        <div class="ed-editor-bloque">
+                          @if (insertando() === 'bloque-' + $index) {
+                            <ng-container *ngTemplateOutlet="formDialogo; context: { $implicit: { bloque: $index } }" />
+                          }
+                          <app-editor #editorBloque [(valor)]="bloque.contexto" [bloqueado]="bloqueado()">
+                            @if (!bloqueado()) { <button type="button" class="insertar" (click)="abrirInsertarBloque($index, editorBloque)">Insertar diálogo</button> }
+                          </app-editor>
+                          <small class="ayuda-dialogo">{{ ayudaDialogo }}</small>
+                        </div>
+                      </div>
+                    </div>
+                  }
+                </section>
+              }
+            </div>
+            @if (!bloqueado()) {
+              <button class="ed-agregar" type="button" (click)="agregarBloque()">Agregar escenario académico</button>
             }
           </div>
         }
 
         @if (activo() === 'preguntas') {
           <div class="caso-vista">
-            @for (bloque of caso.bloques; track $index) {
-              <header class="caso-titulo">
-                <h2>{{ bloque.nombre || 'Escenario' }}</h2>
-                <p class="sub">{{ bloque.contexto }}</p>
-              </header>
-              @for (pregunta of bloque.preguntas; track $index; let p = $index) {
-                <section class="caso-casilla">
-                  <h3>Pregunta {{ p + 1 }}</h3>
-                  <div class="caso-campo">
-                    <span class="caso-etiqueta">Enunciado</span>
-                    <app-editor [(valor)]="pregunta.enunciado" [bloqueado]="bloqueado()" />
+            @if (totalPreguntas()) {
+              <div class="ed-barra-paso">
+                <button type="button" class="ed-enlace" (click)="alternarTodasPreguntas()">{{ todasPreguntasAbiertas() ? 'Cerrar todo' : 'Abrir todo' }}</button>
+              </div>
+            }
+            @for (bloque of caso.bloques; track $index; let b = $index) {
+              <section class="caso-casilla">
+                <h3 class="ed-seccion">Escenario {{ b + 1 }} · {{ bloque.nombre || 'Escenario' }}</h3>
+                @if (primeraLinea(bloque.contexto)) {
+                  <div class="ed-contexto">
+                    <button type="button" class="ed-contexto-btn" (click)="alternarContexto(b)" [attr.aria-expanded]="contextoAbierto(b)">
+                      <span>Ver contexto del escenario</span>
+                      <svg class="ed-chevron ed-chevron-abajo" [class.abierto]="contextoAbierto(b)" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </button>
+                    @if (contextoAbierto(b)) {
+                      <div class="ed-contexto-cuerpo" [innerHTML]="contextoHtml(bloque.contexto)"></div>
+                    }
                   </div>
-                  <label class="caso-campo">
-                    <span class="caso-etiqueta">Herramienta (pista, opcional)</span>
-                    <input [(ngModel)]="pregunta.pista" [disabled]="bloqueado()" />
-                  </label>
-                  <div class="grid-2">
-                    <label class="caso-campo">
-                      <span class="caso-etiqueta">Criterio</span>
-                      <input [(ngModel)]="pregunta.criterio" [disabled]="bloqueado()" />
-                    </label>
-                    <label class="caso-campo">
-                      <span class="caso-etiqueta">Peso</span>
-                      <input type="number" step="0.1" [(ngModel)]="pregunta.peso" [disabled]="bloqueado()" />
-                    </label>
-                  </div>
-                  @for (opcion of pregunta.opciones; track $index; let o = $index) {
-                    <div class="caso-subgrupo">
-                      <h3>Opción {{ o + 1 }}</h3>
-                      <label class="caso-campo">
-                        <span class="caso-etiqueta">Texto</span>
-                        <input [(ngModel)]="opcion.texto" [disabled]="bloqueado()" />
-                      </label>
-                      <label class="check"><input type="checkbox" [checked]="opcion.correcta" [disabled]="bloqueado()" (change)="marcar(pregunta, o)" /> <span>Correcta</span></label>
-                      <label class="caso-campo">
-                        <span class="caso-etiqueta">Por qué</span>
-                        <input [(ngModel)]="opcion.explicacion" [disabled]="bloqueado()" />
-                      </label>
-                      <label class="caso-campo">
-                        <span class="caso-etiqueta">Fundamento</span>
-                        <input [(ngModel)]="opcion.fundamento" [disabled]="bloqueado()" />
-                      </label>
-                    </div>
+                }
+                <div class="ed-lista">
+                  @for (pregunta of bloque.preguntas; track $index; let p = $index) {
+                    <section class="ed-acordeon">
+                      <div class="ed-acordeon-cabeza">
+                        <button type="button" class="ed-acordeon-toggle" (click)="alternarPregunta(b, p)" [attr.aria-expanded]="preguntaAbierta(b, p)">
+                          <svg class="ed-chevron" [class.abierto]="preguntaAbierta(b, p)" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          <span class="ed-acordeon-textos">
+                            <span class="ed-bloque-titulo">Pregunta {{ p + 1 }}</span>
+                            @if (primeraLinea(pregunta.enunciado)) {
+                              <span class="ed-preview">{{ primeraLinea(pregunta.enunciado) }}</span>
+                            }
+                          </span>
+                        </button>
+                        <div class="ed-acordeon-lado">
+                          <span class="ed-chip">Peso {{ pesoCorto(pregunta.peso) }}</span>
+                          <span class="ed-chip">{{ textoOpciones(pregunta.opciones.length) }}</span>
+                          @if (sinCorrecta(pregunta)) { <span class="ed-chip ed-chip-alerta">Sin correcta</span> }
+                          @if (!bloqueado()) {
+                            <button class="ed-quitar" type="button" (click)="quitarPregunta(bloque, p)">
+                              <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar pregunta
+                            </button>
+                          }
+                        </div>
+                      </div>
+                      @if (preguntaAbierta(b, p)) {
+                        <div class="ed-acordeon-cuerpo">
+                          <div class="caso-campo">
+                            <span class="caso-etiqueta">Enunciado</span>
+                            <app-editor [(valor)]="pregunta.enunciado" [bloqueado]="bloqueado()" />
+                          </div>
+                          <div class="ed-criterio-peso">
+                            <label class="caso-campo">
+                              <span class="caso-etiqueta">Criterio</span>
+                              <textarea class="ed-crece" edCrece rows="1" [(ngModel)]="pregunta.criterio" [disabled]="bloqueado()"></textarea>
+                            </label>
+                            <label class="caso-campo">
+                              <span class="caso-etiqueta">Peso</span>
+                              <input type="number" step="0.1" [(ngModel)]="pregunta.peso" [disabled]="bloqueado()" />
+                            </label>
+                          </div>
+                          <label class="caso-campo">
+                            <span class="caso-etiqueta">Herramienta (pista, opcional)</span>
+                            <input [(ngModel)]="pregunta.pista" [disabled]="bloqueado()" />
+                          </label>
+                          <div class="ed-opciones">
+                            @for (opcion of pregunta.opciones; track $index; let o = $index) {
+                              <div class="caso-subgrupo" [class.ed-correcta]="opcion.correcta">
+                                <div class="ed-opcion-linea">
+                                  <span class="ed-letra" aria-hidden="true">{{ letraOpcion(o) }}</span>
+                                  <label class="caso-campo">
+                                    <span class="caso-etiqueta">Texto</span>
+                                    <textarea class="ed-crece" edCrece rows="1" [(ngModel)]="opcion.texto" [disabled]="bloqueado()"></textarea>
+                                  </label>
+                                  <label class="check"><input type="checkbox" [checked]="opcion.correcta" [disabled]="bloqueado()" (change)="marcar(pregunta, o)" /> <span>Correcta</span></label>
+                                </div>
+                                <div class="ed-par">
+                                  <label class="caso-campo">
+                                    <span class="caso-etiqueta">Por qué</span>
+                                    <textarea class="ed-crece" edCrece rows="1" [(ngModel)]="opcion.explicacion" [disabled]="bloqueado()"></textarea>
+                                  </label>
+                                  <label class="caso-campo">
+                                    <span class="caso-etiqueta">Fundamento</span>
+                                    <textarea class="ed-crece" edCrece rows="1" [(ngModel)]="opcion.fundamento" [disabled]="bloqueado()"></textarea>
+                                  </label>
+                                </div>
+                                @if (!bloqueado()) {
+                                  <button class="ed-quitar" type="button" (click)="quitarOpcion(pregunta, o)">
+                                    <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar opción
+                                  </button>
+                                }
+                              </div>
+                            }
+                          </div>
+                          @if (!bloqueado()) {
+                            <button class="ed-suave" type="button" (click)="pregunta.opciones.push(opcionVacia())">Agregar opción</button>
+                          }
+                        </div>
+                      }
+                    </section>
                   }
-                  @if (!bloqueado()) {
-                    <div class="caso-acciones">
-                      <button class="btn-oscuro" type="button" (click)="pregunta.opciones.push(opcionVacia())">Agregar opción</button>
-                      <button class="btn-oscuro" type="button" (click)="quitarPregunta(bloque, p)">Quitar pregunta</button>
-                    </div>
-                  }
-                </section>
-              }
-              @if (!bloqueado()) {
-                <div class="caso-acciones">
-                  <button class="btn-oscuro" type="button" (click)="agregarPregunta(bloque)">Agregar pregunta</button>
                 </div>
-              }
+                @if (!bloqueado()) {
+                  <button class="ed-suave" type="button" (click)="agregarPregunta(bloque)">Agregar pregunta</button>
+                }
+              </section>
             }
           </div>
         }
@@ -812,25 +1177,41 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
               <p class="sub">Cada pregunta tiene su criterio. Los pesos van de 0,0 a 5,0 y deben sumar 5,0.</p>
             </header>
             <section class="caso-casilla">
-              <h3>Reparto</h3>
-              <div class="caso-acciones">
-                <button class="btn-oscuro" type="button" [disabled]="bloqueado()" (click)="elegirReparto('PONDERADA')">Ponderada</button>
-                <button class="btn-oscuro" type="button" [disabled]="bloqueado()" (click)="elegirReparto('EQUITATIVA')">Equitativa</button>
+              <div class="ed-reparto-linea">
+                <h3 class="ed-seccion">Reparto</h3>
+                <div class="ed-reparto">
+                  <button type="button" [class.activa]="caso.repartoRubrica !== 'EQUITATIVA'" [disabled]="bloqueado()" (click)="elegirReparto('PONDERADA')">Ponderada</button>
+                  <button type="button" [class.activa]="caso.repartoRubrica === 'EQUITATIVA'" [disabled]="bloqueado()" (click)="elegirReparto('EQUITATIVA')">Equitativa</button>
+                </div>
                 <span class="sub">{{ caso.repartoRubrica === 'EQUITATIVA' ? 'El sistema reparte 5,0.' : 'Tú fijas cada peso.' }}</span>
               </div>
-              @for (bloque of caso.bloques; track $index) {
-                @for (pregunta of bloque.preguntas; track $index) {
-                  <label class="caso-campo">
-                    <span class="caso-etiqueta">{{ bloque.nombre }} · {{ pregunta.criterio || 'Sin criterio' }}</span>
-                    @if (caso.repartoRubrica === 'EQUITATIVA') {
-                      <strong>{{ pregunta.peso || 0 }}</strong>
-                    } @else {
-                      <input type="number" min="0" max="5" step="0.1" [(ngModel)]="pregunta.peso" [disabled]="bloqueado()" />
-                    }
-                  </label>
+            </section>
+            <section class="caso-casilla">
+              <div class="ed-tabla">
+                <div class="ed-tabla-cabeza">
+                  <span>Escenario · Pregunta</span>
+                  <span>Criterio</span>
+                  <span>Peso</span>
+                </div>
+                @for (bloque of caso.bloques; track $index; let b = $index) {
+                  @for (pregunta of bloque.preguntas; track $index; let p = $index) {
+                    <div class="ed-tabla-fila">
+                      <span>{{ bloque.nombre || 'Escenario' }} · Pregunta {{ p + 1 }}</span>
+                      <span class="ed-criterio">{{ pregunta.criterio || 'Sin criterio' }}</span>
+                      @if (caso.repartoRubrica === 'EQUITATIVA') {
+                        <strong>{{ pregunta.peso || 0 }}</strong>
+                      } @else {
+                        <input type="number" min="0" max="5" step="0.1" [(ngModel)]="pregunta.peso" [disabled]="bloqueado()"
+                          [attr.aria-label]="'Peso de ' + (bloque.nombre || 'escenario') + ', pregunta ' + (p + 1)" />
+                      }
+                    </div>
+                  }
                 }
-              }
-              <p>Suma actual: {{ suma() }}</p>
+                <div class="ed-tabla-total">
+                  <span>Suma actual</span>
+                  <strong>{{ suma() }}</strong>
+                </div>
+              </div>
             </section>
           </div>
         }
@@ -841,18 +1222,56 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
               <h2>Diseño de escena</h2>
               <p class="sub">Describe a cada personaje (por ejemplo «madre de 38 años») y el sistema elige un personaje 3D que encaje. Marca en qué escenarios aparece y arrástralo en la escena: a los lados, o hacia arriba y abajo para alejarlo o acercarlo. La posición es solo el boceto de tu vista.</p>
             </header>
+            <section class="caso-casilla ed-boceto">
+              <h3 class="ed-seccion">Boceto de escena</h3>
+              <h3 class="ed-seccion">Escenario y fondo</h3>
+              <div class="row escena-controles">
+                <div class="fondos" role="group" aria-label="Escenario">
+                  @for (bloque of casoEscena().bloques; track $index; let b = $index) {
+                    <button type="button" [class.activa]="escenarioActivo() === b" (click)="escenarioActivo.set(b)">Escenario {{ b + 1 }}</button>
+                  }
+                </div>
+                <div class="fondos" role="group" aria-label="Fondo (solo en tu vista)">
+                  <button type="button" [class.activa]="!fondoManual()" (click)="elegirFondo(null)">Fondo automático</button>
+                  @for (fondo of fondos; track fondo.id) {
+                    <button type="button" [class.activa]="fondoManual() === fondo.id" (click)="elegirFondo(fondo.id)">{{ fondo.nombre }}</button>
+                  }
+                </div>
+              </div>
+              <!-- three.js y el motor de la novela se descargan solo al entrar a un caso (carga diferida). -->
+              @defer (on immediate) {
+                <app-escena-novela
+                  [caso]="casoEscena()" [bloque]="bloqueEscena()" [personajes]="personajesEscena()"
+                  [modoEditor]="true" [bloqueado]="bloqueado()" [fondoManual]="fondoManual()" [posiciones]="posicionesEscena()"
+                  (elenco)="recibirElenco($event)" (mover)="moverPersona($event)" />
+              } @placeholder {
+                <div class="escena-espera" aria-hidden="true" style="width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: linear-gradient(180deg, #d8e4ea, #b7c7cf);"></div>
+              }
+              @if (detectados()) { <p class="sub">{{ detectados() }}</p> }
+            </section>
+            <div class="ed-lista">
             @for (personaje of caso.personajes; track $index; let i = $index) {
-              <section class="caso-casilla personaje-fila">
-                <h3>{{ personaje.nombre || ('Persona ' + (i + 1)) }}</h3>
-                <label class="caso-campo">
-                  <span class="caso-etiqueta">Nombre</span>
-                  <input [(ngModel)]="personaje.nombre" [disabled]="bloqueado()" (ngModelChange)="cambioPersonaje(i)" />
-                </label>
-                <div class="caso-campo">
-                  <span class="caso-etiqueta">Descripción</span>
-                  <input [(ngModel)]="personaje.descripcion" [disabled]="bloqueado()" (ngModelChange)="cambioPersonaje(i)"
-                    placeholder="Ej.: madre de 38 años, trabaja en una panadería" [attr.aria-label]="'Descripción de ' + (personaje.nombre || 'Persona ' + (i + 1))" />
-                  <div class="ayudas" role="group" [attr.aria-label]="'Ayudas para describir a ' + (personaje.nombre || 'Persona ' + (i + 1))">
+              <section class="caso-casilla personaje-fila ed-persona">
+                <div class="ed-acordeon-cabeza">
+                  <h3 class="ed-bloque-titulo">{{ personaje.nombre || ('Persona ' + (i + 1)) }}</h3>
+                  @if (!bloqueado()) {
+                    <button class="ed-quitar" type="button" (click)="quitarPersonaje(i)">
+                      <ng-container *ngTemplateOutlet="iconoBasura" /> Quitar
+                    </button>
+                  }
+                </div>
+                <div class="ed-persona-grid">
+                  <label class="caso-campo">
+                    <span class="caso-etiqueta">Nombre</span>
+                    <input [(ngModel)]="personaje.nombre" [disabled]="bloqueado()" (ngModelChange)="cambioPersonaje(i)" />
+                  </label>
+                  <label class="caso-campo">
+                    <span class="caso-etiqueta">Descripción</span>
+                    <input [(ngModel)]="personaje.descripcion" [disabled]="bloqueado()" (ngModelChange)="cambioPersonaje(i)"
+                      placeholder="Ej.: madre de 38 años, trabaja en una panadería" [attr.aria-label]="'Descripción de ' + (personaje.nombre || 'Persona ' + (i + 1))" />
+                  </label>
+                </div>
+                <div class="ayudas" role="group" [attr.aria-label]="'Ayudas para describir a ' + (personaje.nombre || 'Persona ' + (i + 1))">
                     <select [disabled]="bloqueado()" [value]="ayuda(i).genero" (change)="escribirAyuda(i, 'genero', $any($event.target).value)" aria-label="Género">
                       <option value="">Género…</option>
                       <option value="mujer">Mujer</option>
@@ -866,7 +1285,6 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
                       <option value="">Rol…</option>
                       @for (r of roles; track r.id) { <option [value]="r.id">{{ ayuda(i).genero === 'hombre' ? r.m : r.f }}</option> }
                     </select>
-                  </div>
                 </div>
                 <div class="caso-campo">
                   <span class="caso-etiqueta">Aparece en</span>
@@ -882,30 +1300,13 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
                 </div>
               </section>
             }
-            <section class="caso-casilla">
-              <h3>Escenario y fondo</h3>
-              <div class="row escena-controles">
-                <div class="fondos" role="group" aria-label="Escenario">
-                  @for (bloque of casoEscena().bloques; track $index; let b = $index) {
-                    <button type="button" [class.activa]="escenarioActivo() === b" (click)="escenarioActivo.set(b)">Escenario {{ b + 1 }}</button>
-                  }
-                </div>
-                <div class="fondos" role="group" aria-label="Fondo (solo en tu vista)">
-                  <button type="button" [class.activa]="!fondoManual()" (click)="elegirFondo(null)">Fondo automático</button>
-                  @for (fondo of fondos; track fondo.id) {
-                    <button type="button" [class.activa]="fondoManual() === fondo.id" (click)="elegirFondo(fondo.id)">{{ fondo.nombre }}</button>
-                  }
-                </div>
-              </div>
-            </section>
-            <section class="caso-casilla">
-              <h3>Boceto de escena</h3>
-              <app-escena-novela
-                [caso]="casoEscena()" [bloque]="bloqueEscena()" [personajes]="personajesEscena()"
-                [modoEditor]="true" [bloqueado]="bloqueado()" [fondoManual]="fondoManual()" [posiciones]="posicionesEscena()"
-                (elenco)="recibirElenco($event)" (mover)="moverPersona($event)" />
-              @if (detectados()) { <p class="sub">{{ detectados() }}</p> }
-            </section>
+            @if (!caso.personajes.length) {
+              <p class="sub">No hay personajes. El caso se puede publicar sin ellos.</p>
+            }
+            @if (!bloqueado()) {
+              <button class="ed-agregar" type="button" (click)="agregarPersonaje()">Agregar personaje</button>
+            }
+            </div>
           </div>
         }
 
@@ -915,12 +1316,14 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
               <h2>Estado del caso</h2>
               <p class="sub">Los cambios de estado (guardar, publicar, archivar) están en la barra de abajo, a la derecha.</p>
             </header>
-            <section class="caso-casilla ficha-estado">
+            <section class="caso-casilla ficha-estado ed-estado-actual">
               <div class="ficha-estado-cabeza">
                 <span class="ficha-estado-pill" [attr.data-estado]="caso.estado || 'NUEVO'">{{ etiquetaEstado() }}</span>
-                <h3>{{ caso.nombre || 'Sin nombre' }}</h3>
+                <h3 class="ed-bloque-titulo">{{ caso.nombre || 'Sin nombre' }}</h3>
               </div>
               <p class="sub">{{ textoEstado() }}</p>
+            </section>
+            <section class="caso-casilla">
               <div class="resumen-cifras">
                 <article><small>Escenarios</small><strong>{{ caso.bloques.length }}</strong></article>
                 <article><small>Decisiones</small><strong>{{ totalPreguntas() }}</strong></article>
@@ -941,17 +1344,33 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
             </section>
           </div>
         }
-        <div class="row acciones-caso">
-          @if (!bloqueado()) { <button class="btn-oscuro" type="button" (click)="guardar()">Guardar borrador</button> }
-          <button class="btn-oscuro" type="button" (click)="vistaPrevia.set(!vistaPrevia())">Previsualizar</button>
-          @if (caso.id) { <button class="btn-oscuro" type="button" (click)="duplicar()">Duplicar</button> }
-          @if (puedePublicar()) { <button class="btn-oscuro" type="button" (click)="transicion('publicar')">Publicar</button> }
-          @if (puedeVolverBorrador()) { <button class="btn-oscuro" type="button" (click)="transicion('despublicar')">Volver a borrador</button> }
-          @if (puedeArchivar()) { <button class="btn-oscuro" type="button" (click)="transicion('archivar')">Archivar</button> }
         </div>
+        </div>
+        @if (caso.id || puedePublicar() || puedeVolverBorrador() || puedeArchivar()) {
+        <div class="row acciones-caso">
+          @if (caso.id) { <button class="btn-suave" type="button" (click)="duplicar()">Duplicar</button> }
+          @if (puedePublicar()) { <button class="btn-oscuro" type="button" (click)="transicion('publicar')">Publicar</button> }
+          @if (puedeVolverBorrador()) { <button class="btn-suave" type="button" (click)="transicion('despublicar')">Volver a borrador</button> }
+          @if (puedeArchivar()) {
+            <div class="adm-menu">
+              <button type="button" class="adm-mas" aria-haspopup="menu" [attr.aria-expanded]="menuAcciones()" aria-label="Más acciones del caso"
+                (click)="$event.stopPropagation(); menuAcciones.set(!menuAcciones())">⋯</button>
+              @if (menuAcciones()) {
+                <div class="adm-menu-lista" role="menu" aria-label="Más acciones del caso">
+                  <button type="button" role="menuitem" (click)="menuAcciones.set(false); transicion('archivar')">Archivar</button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+        }
       </section>
 
       <!-- Formulario de "Insertar diálogo" (desarrollo situacional o contexto de un escenario). -->
+      <ng-template #iconoBasura>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </ng-template>
+
       <ng-template #formDialogo let-destino>
         <div class="form-dialogo" role="group" aria-label="Insertar diálogo">
           @if (hablantes().length) {
@@ -970,29 +1389,16 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
 
       @if (vistaAbierta(); as vista) {
         <div class="modal-vista" role="dialog" aria-modal="true" aria-label="Vista previa del caso" (keydown.escape)="cerrarVistaPrevia()">
-          <header class="modal-cabeza">
-            @if (musica.disponible()) {
-              <button type="button" class="musica" [attr.aria-pressed]="musica.activa()"
-                [attr.aria-label]="musica.activa() ? 'Silenciar música' : 'Activar música'" (click)="musica.alternar()">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path class="parlante" d="M3 7.5h3l4.5-3.5v12L6 12.5H3z" />
-                  @if (musica.activa()) {
-                    <path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5a7 7 0 0 1 0 10" />
-                  } @else {
-                    <path d="M13.5 7.5l5 5M18.5 7.5l-5 5" />
-                  }
-                </svg>
-                <span>Música</span>
-              </button>
-            }
-            <button type="button" class="cerrar" (click)="cerrarVistaPrevia()">Cerrar</button>
-          </header>
           <div class="modal-cuerpo">
             <!-- Los resultados se calculan aquí, con los datos del editor: no hay peticiones al backend. -->
-            <app-novela-reproductor [caso]="vista" [personajes]="vista.personajes"
-              [resultados]="resultadosVista()" [mostrarCerrar]="true"
-              (finalizar)="resultadosVista.set(calcularResultados(vista, $event))" (reiniciar)="resultadosVista.set(null)"
-              (cerrar)="cerrarVistaPrevia()" anchoMaximo="calc((100vh - 130px) * 16 / 9)" />
+            @defer (on immediate) {
+              <app-novela-reproductor [caso]="vista" [personajes]="vista.personajes"
+                [resultados]="resultadosVista()" [mostrarCerrar]="true"
+                (finalizar)="resultadosVista.set(calcularResultados(vista, $event))" (reiniciar)="resultadosVista.set(null)"
+                (cerrar)="cerrarVistaPrevia()" etiquetaSalir="Cerrar la vista previa" />
+            } @placeholder {
+              <div class="escena-espera" role="status" style="width: 100%; max-width: calc((100vh - 130px) * 16 / 9); margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; display: grid; place-items: center; background: rgba(15,20,28,.55); color: #fff; font-size: 1rem;">Preparando la escena…</div>
+            }
           </div>
         </div>
       }
@@ -1000,6 +1406,13 @@ const GENERO_DEL_ROL: Record<string, string> = { madre: 'mujer' };
   `
 })
 export class EditorCasoComponent {
+  /**
+   * Al entrar a un caso se descarga en segundo plano el motor de la novela (three.js), para que la vista previa
+   * y el boceto abran sin esperar. En el panel y en las demás pantallas no se descarga.
+   */
+  private readonly precargaNovela = typeof window !== 'undefined' && setTimeout(() => {
+    import('../shared/novela/novela-reproductor.component').catch(() => undefined);
+  }, 1500);
   readonly musica = inject(MusicaNovelaService);
   // Si se sale del editor con la vista previa abierta, la música no sigue sonando.
   private readonly alSalir = inject(DestroyRef).onDestroy(() => this.musica.detener());
@@ -1020,6 +1433,18 @@ export class EditorCasoComponent {
   preguntaVacia = preguntaVacia;
   activo = signal('estructura');
   vistaPrevia = signal(false);
+  /** Menú "⋯" de la barra de acciones (Archivar). */
+  menuAcciones = signal(false);
+  /** Qué bloques están abiertos. Solo ordena la pantalla: no se guarda con el caso. */
+  private readonly escenasAbiertas = signal<ReadonlySet<number>>(new Set([0]));
+  private readonly preguntasAbiertas = signal<ReadonlySet<string>>(new Set());
+  private readonly contextosAbiertos = signal<ReadonlySet<number>>(new Set());
+  private preguntasTocadas = false;
+  descripcionEditor() {
+    return this.caso.nombre
+      ? `Editando «${this.caso.nombre}». Diseña la historia, las escenas y las decisiones del caso.`
+      : 'Crea un caso: la historia, las escenas y las decisiones.';
+  }
   caso: Caso = casoVacio();
   error = signal('');
   ok = signal('');
@@ -1166,8 +1591,13 @@ export class EditorCasoComponent {
     this.resultadosVista.set(null);
     this.musica.iniciar();
     document.body.style.overflow = 'hidden';
-    // Foco en el reproductor para usarlo con teclado.
-    setTimeout(() => document.querySelector<HTMLElement>('.modal-vista .reproductor')?.focus(), 0);
+    // Foco en el reproductor para usarlo con teclado (se carga diferido: se reintenta hasta que aparece).
+    const enfocar = (intentos: number) => {
+      const r = document.querySelector<HTMLElement>('.modal-vista .reproductor');
+      if (r) r.focus();
+      else if (intentos > 0) setTimeout(() => enfocar(intentos - 1), 100);
+    };
+    setTimeout(() => enfocar(50), 0);
   }
   cerrarVistaPrevia() {
     this.musica.detener();
@@ -1180,29 +1610,25 @@ export class EditorCasoComponent {
     return (this.caso.personajes ?? []).filter((p) => (p.descripcion ?? '').trim())
       .map((p, i) => (p.nombre ?? '').trim() || `Persona ${i + 1}`);
   }
+  private editorBloqueActivo: EditorTextoComponent | null = null;
   abrirInsertar(destino: string) {
     this.insertando.set(this.insertando() === destino ? null : destino);
     this.dialogoTexto = '';
     if (!this.hablantes().includes(this.dialogoPersonaje)) this.dialogoPersonaje = this.hablantes()[0] ?? '';
   }
+  abrirInsertarBloque(indice: number, editor: EditorTextoComponent) {
+    this.editorBloqueActivo = editor;
+    this.abrirInsertar('bloque-' + indice);
+  }
   /** Inserta "Nombre: texto" en una línea nueva donde estaba el cursor. Se guarda en el mismo campo de siempre. */
-  insertarDialogo(destino: 'desarrollo' | { bloque: number; area: HTMLTextAreaElement }) {
+  insertarDialogo(destino: 'desarrollo' | { bloque: number }) {
     const texto = this.dialogoTexto.trim();
     if (!this.dialogoPersonaje || !texto) return;
     const linea = `${this.dialogoPersonaje}: ${texto}`;
     if (destino === 'desarrollo') {
       this.editorDesarrollo()?.insertarLinea(linea);
-    } else {
-      const bloque = this.caso.bloques[destino.bloque];
-      if (!bloque) return;
-      const valor = bloque.contexto ?? '';
-      const pos = Math.min(destino.area.selectionStart ?? valor.length, valor.length);
-      const antes = valor.slice(0, pos), despues = valor.slice(pos);
-      const prefijo = antes && !antes.endsWith('\n') ? '\n' : '';
-      const sufijo = despues && !despues.startsWith('\n') ? '\n' : '';
-      bloque.contexto = antes + prefijo + linea + sufijo + despues;
-      const cursor = (antes + prefijo + linea).length;
-      setTimeout(() => { destino.area.focus(); destino.area.setSelectionRange(cursor, cursor); });
+    } else if (this.caso.bloques[destino.bloque]) {
+      this.editorBloqueActivo?.insertarLinea(linea);
     }
     this.dialogoTexto = '';
     this.insertando.set(null);
@@ -1266,20 +1692,175 @@ export class EditorCasoComponent {
       pregunta.peso = peso;
     });
   }
+  agregarPersonaje() {
+    this.caso.personajes.push({
+      nombre: '',
+      descripcion: '',
+      escenarios: this.caso.bloques.length ? [0] : []
+    });
+    this.refrescarEscena();
+  }
+  quitarPersonaje(indice: number) {
+    this.caso.personajes.splice(indice, 1);
+    this.refrescarEscena();
+  }
   agregarBloque() {
     this.caso.bloques.push({ nombre: `Escenario académico ${this.caso.bloques.length + 1}`, contexto: '', preguntas: [preguntaVacia()] });
     if (this.caso.repartoRubrica === 'EQUITATIVA') this.repartir();
+    const indice = this.caso.bloques.length - 1;
+    const escenas = new Set(this.escenasAbiertas());
+    escenas.add(indice);
+    this.escenasAbiertas.set(escenas);
+    if (this.preguntasTocadas) {
+      const abiertas = new Set(this.preguntasAbiertas());
+      abiertas.add(this.clavePregunta(indice, 0));
+      this.preguntasAbiertas.set(abiertas);
+    }
   }
   agregarPregunta(bloque: Bloque) {
     bloque.preguntas.push(preguntaVacia());
     if (this.caso.repartoRubrica === 'EQUITATIVA') this.repartir();
+    const b = this.caso.bloques.indexOf(bloque);
+    this.sembrarPreguntas();
+    const abiertas = new Set(this.preguntasAbiertas());
+    abiertas.add(this.clavePregunta(b, bloque.preguntas.length - 1));
+    this.preguntasAbiertas.set(abiertas);
+  }
+  quitarBloque(indice: number) {
+    this.caso.bloques.splice(indice, 1);
+    const escenas = new Set<number>();
+    for (const i of this.escenasAbiertas()) {
+      if (i < indice) escenas.add(i);
+      else if (i > indice) escenas.add(i - 1);
+    }
+    this.escenasAbiertas.set(escenas);
+    if (this.preguntasTocadas) {
+      const abiertas = new Set<string>();
+      for (const clave of this.preguntasAbiertas()) {
+        const [b, p] = clave.split('-').map(Number);
+        if (b < indice) abiertas.add(clave);
+        else if (b > indice) abiertas.add(this.clavePregunta(b - 1, p));
+      }
+      this.preguntasAbiertas.set(abiertas);
+    }
+    const contextos = new Set<number>();
+    for (const i of this.contextosAbiertos()) {
+      if (i < indice) contextos.add(i);
+      else if (i > indice) contextos.add(i - 1);
+    }
+    this.contextosAbiertos.set(contextos);
+  }
+  quitarOpcion(pregunta: Pregunta, indice: number) {
+    pregunta.opciones.splice(indice, 1);
   }
   quitarPregunta(bloque: Bloque, indice: number) {
+    const b = this.caso.bloques.indexOf(bloque);
     bloque.preguntas.splice(indice, 1);
     if (this.caso.repartoRubrica === 'EQUITATIVA') this.repartir();
+    if (!this.preguntasTocadas) return;
+    const abiertas = new Set<string>();
+    for (const clave of this.preguntasAbiertas()) {
+      const [bloqueIndice, preguntaIndice] = clave.split('-').map(Number);
+      if (bloqueIndice !== b) abiertas.add(clave);
+      else if (preguntaIndice < indice) abiertas.add(clave);
+      else if (preguntaIndice > indice) abiertas.add(this.clavePregunta(b, preguntaIndice - 1));
+    }
+    this.preguntasAbiertas.set(abiertas);
+  }
+  escenaAbierta(indice: number) { return this.escenasAbiertas().has(indice); }
+  alternarEscena(indice: number) {
+    const next = new Set(this.escenasAbiertas());
+    if (next.has(indice)) next.delete(indice); else next.add(indice);
+    this.escenasAbiertas.set(next);
+  }
+  todasEscenasAbiertas() {
+    return this.caso.bloques.length > 0 && this.caso.bloques.every((_, i) => this.escenasAbiertas().has(i));
+  }
+  alternarTodasEscenas() {
+    this.escenasAbiertas.set(this.todasEscenasAbiertas() ? new Set() : new Set(this.caso.bloques.map((_, i) => i)));
+  }
+  preguntaAbierta(bloque: number, pregunta: number) {
+    if (!this.preguntasTocadas) return pregunta === 0;
+    return this.preguntasAbiertas().has(this.clavePregunta(bloque, pregunta));
+  }
+  alternarPregunta(bloque: number, pregunta: number) {
+    this.sembrarPreguntas();
+    const next = new Set(this.preguntasAbiertas());
+    const clave = this.clavePregunta(bloque, pregunta);
+    if (next.has(clave)) next.delete(clave); else next.add(clave);
+    this.preguntasAbiertas.set(next);
+  }
+  todasPreguntasAbiertas() {
+    const total = this.totalPreguntas();
+    if (!total) return false;
+    if (!this.preguntasTocadas) return this.caso.bloques.every((bloque) => (bloque.preguntas?.length || 0) <= 1);
+    return this.caso.bloques.every((bloque, b) => bloque.preguntas.every((_, p) => this.preguntasAbiertas().has(this.clavePregunta(b, p))));
+  }
+  alternarTodasPreguntas() {
+    if (this.todasPreguntasAbiertas()) {
+      this.preguntasTocadas = true;
+      this.preguntasAbiertas.set(new Set());
+      return;
+    }
+    const abiertas = new Set<string>();
+    this.caso.bloques.forEach((bloque, b) => bloque.preguntas.forEach((_, p) => abiertas.add(this.clavePregunta(b, p))));
+    this.preguntasTocadas = true;
+    this.preguntasAbiertas.set(abiertas);
+  }
+  contextoAbierto(indice: number) { return this.contextosAbiertos().has(indice); }
+  alternarContexto(indice: number) {
+    const next = new Set(this.contextosAbiertos());
+    if (next.has(indice)) next.delete(indice); else next.add(indice);
+    this.contextosAbiertos.set(next);
+  }
+  /** Primera línea, sin etiquetas, para el resumen del acordeón. */
+  primeraLinea(valor: string | null | undefined) {
+    return (valor ?? '')
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/(p|div|li|h[1-6])>/gi, ' ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  /** El mismo contexto de siempre, listo para leerse con formato y sin etiquetas a la vista. */
+  contextoHtml(valor: string | null | undefined) {
+    const texto = valor ?? '';
+    if (/<[a-z][\s\S]*>/i.test(texto)) return texto;
+    return texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  }
+  pesoCorto(peso: number | null | undefined) {
+    const n = Number(peso || 0);
+    return Number.isInteger(n) ? String(n) : n.toLocaleString('es-CO', { maximumFractionDigits: 1 });
+  }
+  textoOpciones(cantidad: number) {
+    return cantidad === 1 ? '1 opción' : `${cantidad} opciones`;
+  }
+  sinCorrecta(pregunta: { opciones: { correcta: boolean }[] }) {
+    return !pregunta.opciones.some((opcion) => opcion.correcta);
+  }
+  letraOpcion(indice: number) {
+    return String.fromCharCode(65 + indice);
+  }
+  private clavePregunta(bloque: number, pregunta: number) {
+    return `${bloque}-${pregunta}`;
+  }
+  private sembrarPreguntas() {
+    if (this.preguntasTocadas) return;
+    const abiertas = new Set<string>();
+    this.caso.bloques.forEach((bloque, b) => {
+      if (bloque.preguntas?.length) abiertas.add(this.clavePregunta(b, 0));
+    });
+    this.preguntasAbiertas.set(abiertas);
+    this.preguntasTocadas = true;
   }
   marcar(pregunta: { opciones: { correcta: boolean }[] }, indice: number) {
-    pregunta.opciones.forEach((opcion, i) => opcion.correcta = i === indice);
+    const yaEra = pregunta.opciones[indice]?.correcta === true;
+    pregunta.opciones.forEach((opcion, i) => opcion.correcta = !yaEra && i === indice);
   }
   elegirFondo(id: string | null) { this.fondoManual.set(id); this.guardarBoceto(); }
   guardar() {
@@ -1329,22 +1910,13 @@ export class EditorCasoComponent {
 
 @Component({
   selector: 'app-grupos',
-  imports: [MarcoDocenteComponent, FormsModule, PaginacionGpComponent],
+  imports: [IconoComponent, MarcoDocenteComponent, FormsModule, PaginacionGpComponent],
   host: { '(document:click)': 'cerrarMenu()', '(document:keydown.escape)': 'cerrarMenu(true)' },
   template: `
-    <app-marco-docente [enlaces]="enlaces">
+    <app-marco-docente [enlaces]="enlaces" descripcion="Elige un grupo para ver y asignar a sus estudiantes.">
       <section class="gp">
-        <header class="gp-titulo">
-          <div>
-            <h1>Grupos</h1>
-            <p>Elige un grupo para ver y matricular a sus estudiantes.</p>
-          </div>
-          <button class="gp-btn gp-btn-oscuro gp-btn-pildora gp-nuevo" type="button" (click)="alternarNuevo()" [attr.aria-expanded]="nuevo()">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg> Nuevo grupo
-          </button>
-        </header>
         @if (!puedeGestionar()) {
-          <p class="gp-error">La administración debe asignarte el permiso de gestionar espacios académicos para crear grupos.</p>
+          <p class="gp-error">La administración debe asignarte el permiso de gestionar espacios académicos para crear grupos y asignar estudiantes.</p>
         }
         @if (error()) { <p class="gp-error" role="alert">{{ error() }}</p> }
         @if (nuevo()) {
@@ -1362,20 +1934,20 @@ export class EditorCasoComponent {
         }
 
         <div class="gp-grupos">
-          <section class="gp-tarjeta gp-lista" aria-labelledby="titulo-mis-grupos">
+          <section class="gp-panel gp-lista" aria-labelledby="titulo-mis-grupos">
             <div class="gp-lista-cabeza">
-              <h2 id="titulo-mis-grupos">Mis grupos</h2>
-              <span>{{ filtrados().length }} {{ filtrados().length === 1 ? 'grupo' : 'grupos' }}</span>
+              <h2 id="titulo-mis-grupos">Mis grupos <span>{{ filtrados().length }}</span></h2>
+              <button class="gp-enlace" type="button" (click)="alternarNuevo()" [attr.aria-expanded]="nuevo()"><span aria-hidden="true">+</span> Nuevo grupo</button>
             </div>
-            <label class="gp-buscar">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+            <label class="gp-buscar-suave">
+              <app-icono nombre="buscar" [tamano]="16" />
               <span class="solo-lector">Buscar grupo</span>
               <input type="search" placeholder="Buscar grupo" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); pagina.set(1)" />
             </label>
             <ul class="gp-filas">
               @for (grupo of paginaGrupos(); track grupo.id) {
                 <li class="gp-fila" [class.activa]="seleccionado() === grupo.id">
-                  <button type="button" class="gp-fila-boton" (click)="elegir(grupo.id)" [attr.aria-current]="seleccionado() === grupo.id ? 'true' : null">
+                  <button type="button" class="gp-fila-boton" (click)="elegirDeLista(grupo.id)" [attr.aria-current]="seleccionado() === grupo.id ? 'true' : null">
                     <strong>{{ grupo.nombre }}</strong>
                     <span>{{ grupo.espacioAcademico }} · {{ grupo.estudiantes.length }} {{ grupo.estudiantes.length === 1 ? 'estudiante' : 'estudiantes' }}</span>
                   </button>
@@ -1383,7 +1955,7 @@ export class EditorCasoComponent {
                     <button type="button" class="gp-mas" [id]="'mas-' + grupo.id" aria-haspopup="menu"
                       [attr.aria-expanded]="menuAbierto() === grupo.id" [attr.aria-label]="'Opciones del grupo ' + grupo.nombre"
                       (click)="alternarMenu(grupo.id)">
-                      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="13" cy="8" r="1.4" /></svg>
+                      <app-icono nombre="puntos" [tamano]="20" />
                     </button>
                     @if (menuAbierto() === grupo.id) {
                       <div class="gp-menu" role="menu" [attr.aria-label]="'Opciones del grupo ' + grupo.nombre" (keydown)="teclaMenu($event)">
@@ -1397,11 +1969,16 @@ export class EditorCasoComponent {
                 <li class="gp-vacio gp-lista-vacia">{{ busqueda() ? 'Ningún grupo coincide con la búsqueda.' : 'Todavía no tienes grupos.' }}</li>
               }
             </ul>
-            <app-paginacion-gp [total]="filtrados().length" [pagina]="pagina()" [porPagina]="6" [maxNumeros]="3" que="grupos" (cambiar)="pagina.set($event)" />
+            @if (filtrados().length) {
+              <div class="gp-pie">
+                <app-paginacion-gp [total]="filtrados().length" [pagina]="pagina()" [porPagina]="6" [maxNumeros]="3" [simple]="true"
+                  que="grupos" (cambiar)="pagina.set($event)" />
+              </div>
+            }
           </section>
 
           @if (actual(); as grupo) {
-            <section class="gp-tarjeta gp-detalle" aria-labelledby="titulo-grupo">
+            <section class="gp-panel gp-detalle" id="gp-detalle" aria-labelledby="titulo-grupo">
               @if (editando() === grupo.id) {
                 <form class="gp-editar" (ngSubmit)="guardarEdicion(grupo.id)" aria-label="Editar grupo">
                   <p class="gp-etiqueta">Editar grupo</p>
@@ -1416,10 +1993,12 @@ export class EditorCasoComponent {
                 </form>
               } @else {
                 <div class="gp-detalle-cabeza">
-                  <div>
-                    <p class="gp-etiqueta">Grupo seleccionado</p>
+                  <div class="gp-detalle-titulo">
                     <h2 id="titulo-grupo">{{ grupo.nombre }}</h2>
-                    <p class="gp-periodo">Periodo {{ grupo.espacioAcademico }}</p>
+                    <p class="gp-chips">
+                      <span class="gp-chip"><i aria-hidden="true"></i>Periodo {{ grupo.espacioAcademico }}</span>
+                      <span class="gp-chip">{{ grupo.estudiantes.length }} {{ grupo.estudiantes.length === 1 ? 'estudiante' : 'estudiantes' }}</span>
+                    </p>
                   </div>
                   <div class="gp-detalle-acciones">
                     @if (confirmarBorrar() === grupo.id) {
@@ -1427,59 +2006,115 @@ export class EditorCasoComponent {
                       <button class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" type="button" (click)="confirmarBorrar.set(null)">No</button>
                       <button class="gp-btn gp-btn-peligro-solido gp-btn-pildora gp-btn-chico" type="button" (click)="borrarGrupo(grupo.id)">Confirmar</button>
                     } @else {
-                      <button class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" type="button" (click)="empezarEdicion(grupo)">Editar grupo</button>
-                      <button class="gp-btn gp-btn-peligro gp-btn-pildora gp-btn-chico" type="button" (click)="confirmarBorrar.set(grupo.id)">Eliminar</button>
+                      <button class="gp-btn gp-btn-claro" type="button" (click)="empezarEdicion(grupo)">Editar grupo</button>
+                      <div class="gp-menu-ancla" (click)="$event.stopPropagation()">
+                        <button type="button" class="gp-mas" [id]="'mas-' + (-grupo.id)" aria-haspopup="menu"
+                          [attr.aria-expanded]="menuAbierto() === -grupo.id" [attr.aria-label]="'Más acciones del grupo ' + grupo.nombre"
+                          (click)="alternarMenu(-grupo.id)">
+                          <app-icono nombre="puntos" [tamano]="20" />
+                        </button>
+                        @if (menuAbierto() === -grupo.id) {
+                          <div class="gp-menu" role="menu" [attr.aria-label]="'Más acciones del grupo ' + grupo.nombre" (keydown)="teclaMenu($event)">
+                            <button type="button" role="menuitem" class="peligro" (click)="pedirBorrado(grupo)">Eliminar grupo</button>
+                          </div>
+                        }
+                      </div>
                     }
                   </div>
                 </div>
               }
 
-              <form class="gp-matricular" (ngSubmit)="agregar(grupo.id)" aria-labelledby="titulo-matricular">
-                <h3 id="titulo-matricular">Matricular estudiante</h3>
-                <div class="gp-matricular-fila">
-                  <label class="gp-campo"><span>Nombre completo</span>
-                    <input name="nombreEstudiante" [(ngModel)]="nombres[grupo.id]" placeholder="Ej. Laura Gómez Rincón" autocomplete="off" />
+              <div class="gp-est-barra">
+                <h3>Estudiantes <span>{{ grupo.estudiantes.length }}</span></h3>
+                <div class="gp-est-acciones">
+                  <label class="gp-buscar-suave">
+                    <app-icono nombre="buscar" [tamano]="16" />
+                    <span class="solo-lector">Buscar en el grupo por nombre o correo</span>
+                    <input type="search" placeholder="Buscar en el grupo" [ngModel]="busquedaEstudiante()"
+                      (ngModelChange)="busquedaEstudiante.set($event); paginaEstudiantes.set(1)" />
                   </label>
-                  <label class="gp-campo"><span>Correo institucional</span>
-                    <input name="correoEstudiante" type="email" [(ngModel)]="correos[grupo.id]" placeholder="estudiante@universidad.edu" autocomplete="off" />
-                  </label>
-                  <button class="gp-btn gp-btn-oscuro" type="submit">Matricular</button>
+                  @if (puedeGestionar()) {
+                    <div class="gp-anadir-ancla" (click)="$event.stopPropagation()">
+                      <button class="gp-btn gp-btn-oscuro gp-anadir" id="gp-anadir" type="button" aria-haspopup="dialog"
+                        [attr.aria-expanded]="anadirAbierto()" (click)="alternarAnadir()">
+                        <app-icono nombre="mas" [tamano]="16" /> Añadir estudiante
+                      </button>
+                      @if (anadirAbierto()) {
+                        <div class="gp-anadir-fondo" aria-hidden="true" (click)="cerrarAnadir()"></div>
+                        <form class="gp-anadir-panel" role="dialog" aria-labelledby="titulo-asignar" (ngSubmit)="agregar(grupo.id)">
+                          <h3 id="titulo-asignar">Asignar al grupo</h3>
+                          @if (error()) { <p class="gp-error">{{ error() }}</p> }
+                          <label class="gp-campo"><span>Buscar</span>
+                            <input name="buscarEstudiante" type="search" [ngModel]="busquedaAsignar()"
+                              (ngModelChange)="busquedaAsignar.set($event)" placeholder="Nombre o correo" autocomplete="off" />
+                          </label>
+                          <label class="gp-campo"><span>Estudiante</span>
+                            <select name="correoEstudiante" [ngModel]="correoAsignar()" (ngModelChange)="correoAsignar.set($event)">
+                              <option value="">Elige una cuenta</option>
+                              @for (estudiante of disponibles(); track estudiante.id) {
+                                <option [value]="estudiante.email">{{ estudiante.nombre }} · {{ estudiante.email }}</option>
+                              }
+                            </select>
+                          </label>
+                          <button class="gp-btn gp-btn-oscuro" type="submit">Asignar</button>
+                          <p class="gp-ayuda">La administración da de alta la cuenta. El código de acceso llega por correo al programar la sesión.</p>
+                        </form>
+                      }
+                    </div>
+                  }
                 </div>
-                <p class="gp-ayuda">El estudiante no recibe contraseña: su código de acceso llega por correo al agendar la sesión.</p>
-              </form>
-
-              <div class="gp-estudiantes-cabeza">
-                <h3>Estudiantes matriculados <span>({{ grupo.estudiantes.length }})</span></h3>
-                <label class="gp-buscar">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
-                  <span class="solo-lector">Buscar estudiante por nombre o correo</span>
-                  <input type="search" placeholder="Buscar por nombre o correo" [ngModel]="busquedaEstudiante()"
-                    (ngModelChange)="busquedaEstudiante.set($event); paginaEstudiantes.set(1)" />
-                </label>
               </div>
-              <div class="gp-tabla-marco">
-                <div class="gp-tabla-scroll">
-                  <table class="gp-tabla">
-                    <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th><th scope="col"><span class="solo-lector">Acción</span></th></tr></thead>
-                    <tbody>
+
+              @if (!grupo.estudiantes.length) {
+                <div class="gp-sin-estudiantes">
+                  <p>Este grupo aún no tiene estudiantes</p>
+                  @if (puedeGestionar()) {
+                    <button class="gp-btn gp-btn-oscuro gp-anadir" type="button" (click)="$event.stopPropagation(); alternarAnadir()">
+                      <app-icono nombre="mas" [tamano]="16" /> Añadir estudiante
+                    </button>
+                  }
+                </div>
+              } @else {
+                <table class="gp-est-tabla">
+                  <thead><tr><th scope="col">Estudiante</th><th scope="col">Correo</th><th scope="col"><span class="solo-lector">Acciones</span></th></tr></thead>
+                  <tbody>
                       @for (estudiante of paginaEstudiantesLista(); track estudiante.id) {
                         <tr>
-                          <td class="gp-nombre">{{ estudiante.nombre }}</td>
-                          <td class="gp-correo">{{ estudiante.email }}</td>
-                          <td class="gp-dc">
-                            <button class="gp-quitar" type="button" (click)="retirar(grupo.id, estudiante.id)"
-                              [attr.aria-label]="'Quitar a ' + estudiante.nombre + ' del grupo'">Quitar</button>
+                          <td class="gp-est-nombre"><div class="gp-est-persona"><span class="gp-iniciales" aria-hidden="true">{{ iniciales(estudiante.nombre) }}</span><span class="gp-est-texto">{{ estudiante.nombre }}</span></div></td>
+                          <td class="gp-est-correo">{{ estudiante.email }}</td>
+                          <td class="gp-est-acc">
+                            @if (puedeGestionar()) {
+                              <div class="gp-menu-ancla" (click)="$event.stopPropagation()">
+                                <button type="button" class="gp-mas" [id]="'mas-' + menuEstudiante(estudiante.id)" aria-haspopup="menu"
+                                  [attr.aria-expanded]="menuAbierto() === menuEstudiante(estudiante.id)" [attr.aria-label]="'Más acciones para ' + estudiante.nombre"
+                                  (click)="alternarMenu(menuEstudiante(estudiante.id))">
+                                  <app-icono nombre="puntos" [tamano]="20" />
+                                </button>
+                                @if (menuAbierto() === menuEstudiante(estudiante.id)) {
+                                  <div class="gp-menu gp-menu-lado" role="menu" [attr.aria-label]="'Acciones para ' + estudiante.nombre" (keydown)="teclaMenu($event)">
+                                    <button type="button" role="menuitem" class="peligro" (click)="menuAbierto.set(null); retirar(grupo.id, estudiante.id)">Quitar del grupo</button>
+                                  </div>
+                                }
+                              </div>
+                            }
                           </td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="3" class="gp-vacio">{{ busquedaEstudiante() ? 'Nadie coincide con la búsqueda.' : 'Este grupo no tiene estudiantes matriculados.' }}</td></tr>
+                        <tr class="gp-est-vacio"><td colspan="3">Nadie coincide con la búsqueda.</td></tr>
                       }
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <app-paginacion-gp [total]="estudiantesFiltrados().length" [pagina]="paginaEstudiantes()" [porPagina]="10"
-                que="estudiantes" prefijo="Mostrando " (cambiar)="paginaEstudiantes.set($event)" />
+                  </tbody>
+                </table>
+                @if (estudiantesFiltrados().length) {
+                  <div class="gp-pie gp-pie-detalle">
+                    <app-paginacion-gp [total]="estudiantesFiltrados().length" [pagina]="paginaEstudiantes()" [porPagina]="8" [simple]="true"
+                      que="estudiantes" prefijo="Mostrando " (cambiar)="paginaEstudiantes.set($event)" />
+                  </div>
+                }
+              }
+            </section>
+          } @else {
+            <section class="gp-panel gp-detalle gp-detalle-vacio">
+              <p>{{ grupos().length ? 'Elige un grupo para ver a sus estudiantes.' : 'Crea un grupo para empezar a asignar estudiantes.' }}</p>
             </section>
           }
         </div>
@@ -1487,69 +2122,154 @@ export class EditorCasoComponent {
     </app-marco-docente>
   `,
   styles: [ESTILOS_GP + `
-    .gp-nuevo {
-      min-height: 36px; padding: 0 16px; flex: 0 0 auto;
-      box-shadow: none; border: 3px solid rgba(255, 255, 255, .92) !important;
-    }
-    .gp-nuevo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
     .gp-crear { padding: 20px 22px; display: grid; gap: 14px; }
     .gp-crear h2 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
     .gp-crear-campos { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
     .gp-crear-botones { display: flex; gap: 8px; }
-    .gp-grupos { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 22px; align-items: start; }
-    .gp-lista { padding: 22px 22px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-    .gp-lista-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .gp-lista-cabeza h2 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
-    .gp-lista-cabeza span { font-size: 13px; color: #6b7690; }
-    .gp-filas { list-style: none; margin: 0; padding: 0 0 12px; display: grid; gap: 6px; border-bottom: 1px solid #edf1f7; }
-    .gp-fila { position: relative; display: flex; align-items: center; gap: 6px; }
-    .gp-fila-boton { flex: 1; min-width: 0; min-height: 56px; display: grid; gap: 2px; text-align: left; padding: 9px 14px;
-      border: 1px solid transparent; border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-    .gp-fila-boton strong { font-size: 14px; font-weight: 600; color: #0f1b3d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gp-fila-boton span { font-size: 13px; color: #5b6680; }
-    .gp-fila-boton:hover { background: #f6f8fc; }
-    .gp-fila.activa .gp-fila-boton { background: #eaf1ff; border-color: #bccff7; }
+
+    /* Dos paneles blancos parejos: empiezan y terminan a la misma altura; el pie de cada uno queda abajo. */
+    .gp-grupos { position: relative; z-index: 1; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 24px; align-items: stretch; }
+    .gp-panel { min-width: 0; min-height: 600px; display: flex; flex-direction: column; background: #fff; border: 1px solid #e6edf8;
+      border-radius: 18px; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+    .gp-pie { margin-top: auto; border-top: 1px solid #eef2f9; }
+
+    /* Buscadores grises sin borde, con la lupa dentro. */
+    .gp-buscar-suave { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; box-sizing: border-box; border-radius: 999px;
+      background: #f5f8fe; color: #7a86a3; }
+    .gp-buscar-suave:focus-within { box-shadow: 0 0 0 2px rgba(31, 92, 240, .35); }
+    .gp-buscar-suave svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .gp-panel .gp-buscar-suave input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+      background: transparent; box-shadow: none; outline: none; font: inherit; font-size: 13.5px; color: var(--dl-tinta); }
+    .gp-panel .gp-buscar-suave input[type="search"]::placeholder { color: #7a86a3; }
+
+    /* Panel izquierdo: Mis grupos. */
+    .gp-lista { padding: 20px 14px 0; gap: 12px; }
+    .gp-lista-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
+    .gp-lista-cabeza h2 { margin: 0; font-size: 15px; font-weight: 700; color: var(--dl-tinta); }
+    .gp-lista-cabeza h2 span { font-weight: 500; color: #9aa6c0; }
+    .gp-enlace { display: inline-flex; align-items: center; gap: 4px; padding: 4px 2px; border: 0; background: none; color: #1f5cf0;
+      font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: none; white-space: nowrap; }
+    .gp-enlace span { font-size: 16px; line-height: 1; }
+    .gp-enlace:hover { text-decoration: underline; transform: none; }
+    .gp-filas { list-style: none; margin: 0; padding: 0 0 12px; display: grid; gap: 2px; }
+    .gp-fila { position: relative; display: flex; align-items: center; gap: 2px; border-radius: 10px; }
+    .gp-fila:hover { background: #f7f9fe; }
+    .gp-fila.activa { background: #eef4ff; }
+    .gp-fila.activa::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: #1f5cf0; }
+    .gp-fila-boton { flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; padding: 9px 4px 9px 12px;
+      border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; box-shadow: none; }
+    .gp-fila-boton:hover, .gp-fila-boton:active { transform: none; }
+    .gp-fila-boton strong { font-size: 14px; font-weight: 600; color: var(--dl-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gp-fila-boton span { font-size: 12.5px; color: #7a86a3; }
+    .gp-fila.activa .gp-fila-boton strong { color: #1747c2; font-weight: 700; }
+    .gp-lista .gp-pie { margin: auto -14px 0; padding: 12px 18px 14px; }
+    @media (hover: hover) and (min-width: 768px) {
+      .gp-fila .gp-mas { opacity: 0; }
+      .gp-fila:hover .gp-mas, .gp-fila:focus-within .gp-mas, .gp-fila .gp-mas[aria-expanded="true"] { opacity: 1; }
+    }
+
     .gp-menu-ancla { position: relative; flex: none; }
-    .gp-mas { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent;
-      color: #5b6680; cursor: pointer; }
+    .gp-mas { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent;
+      color: #8a96b2; cursor: pointer; box-shadow: none; }
     .gp-mas svg { width: 18px; height: 18px; fill: currentColor; }
-    .gp-mas:hover, .gp-mas[aria-expanded="true"] { background: #f1f4fa; color: #0f1b3d; }
+    .gp-mas:hover, .gp-mas[aria-expanded="true"] { background: #f1f4fa; color: #0f1b3d; transform: none; }
     .gp-menu { position: absolute; right: 0; top: 44px; z-index: 20; min-width: 150px; padding: 6px; display: grid; gap: 2px;
       background: #fff; border: 1px solid #e6ebf5; border-radius: 12px; box-shadow: 0 12px 28px rgba(16, 24, 40, .14); }
     .gp-menu button { min-height: 40px; padding: 0 12px; text-align: left; border: 0; border-radius: 8px; background: transparent;
       color: #1a2744; font: inherit; font-size: 13px; cursor: pointer; }
     .gp-menu button:hover, .gp-menu button:focus-visible { background: #f1f4fa; outline: none; }
-    .gp-menu .peligro { color: #b42318; }
+    .gp-menu .peligro { color: #a4271b; }
+    .gp-menu-lado { top: 50%; right: calc(100% + 6px); transform: translateY(-50%); }
+    .gp-detalle-acciones .gp-menu-ancla { display: inline-block; }
     .gp-lista-vacia { padding: 12px 4px; font-size: 14px; }
-    .gp-detalle { position: sticky; top: 16px; padding: 26px 28px 22px; display: grid; gap: 22px; }
-    .gp-detalle-cabeza { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
-    .gp-etiqueta { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #2f5bd3; }
-    .gp-detalle h2 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #0f1b3d; }
-    .gp-periodo { margin: 4px 0 0; font-size: 14.5px; color: #5b6680; }
-    .gp-detalle-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    /* Panel derecho: encabezado del grupo. */
+    .gp-detalle-cabeza, .gp-editar { padding: 22px 26px; border-bottom: 1px solid #eef2f9; }
+    .gp-detalle-cabeza { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; }
+    .gp-detalle-titulo { min-width: 0; }
+    .gp-detalle h2 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; color: var(--dl-tinta); overflow-wrap: anywhere; }
+    .gp-chips { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    .gp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #f3f7fe;
+      font-size: 12.5px; color: #4d5b7c; white-space: nowrap; }
+    .gp-chip i { width: 6px; height: 6px; border-radius: 50%; background: #1f5cf0; }
+    .gp-detalle-acciones { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .gp-btn.gp-btn-claro { min-height: 34px; padding: 0 14px; background: #fff; color: #1f5cf0; border: 1px solid #cddcf8; font-weight: 650; }
+    .gp-btn.gp-btn-claro:hover { background: #f3f7ff; transform: none; }
     .gp-confirmar { font-size: 14px; color: #9b1c12; font-weight: 600; }
     .gp-editar { display: grid; gap: 10px; }
-    .gp-matricular { display: grid; gap: 12px; padding: 20px 20px 16px; border-radius: 18px; background: #f6f8fc; border: 1px solid #e6ebf5; }
-    .gp-matricular h3 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
-    .gp-matricular-fila { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; gap: 12px; align-items: end; }
-    .gp-matricular-fila .gp-btn { min-height: 48px; }
-    .gp-estudiantes-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 4px; }
-    .gp-estudiantes-cabeza h3 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
-    .gp-estudiantes-cabeza h3 span { font-weight: 500; color: #6b7690; }
-    .gp-estudiantes-cabeza .gp-buscar { width: min(290px, 100%); }
-    .gp-nombre { font-weight: 600; }
-    .gp-correo { color: #3d4a66; }
-    .gp-quitar { min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #b42318;
-      font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .gp-quitar:hover { background: #fff1f0; }
-    @media (max-width: 1100px) {
-      .gp-grupos { grid-template-columns: minmax(0, 1fr); }
-      .gp-detalle { position: static; }
-    }
-    @media (max-width: 720px) {
-      .gp-matricular-fila, .gp-crear-campos { grid-template-columns: minmax(0, 1fr); }
-      .gp-detalle { padding: 20px 16px; }
-      .gp-lista { padding: 18px 14px; }
+    .gp-etiqueta { margin: 0 0 4px; font-size: 13px; font-weight: 650; color: var(--dl-azul); }
+
+    /* Barra de estudiantes: título, buscador y "+ Añadir estudiante" en una línea. */
+    .gp-est-barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 26px; }
+    .gp-est-barra h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--dl-tinta); }
+    .gp-est-barra h3 span { font-weight: 500; color: #9aa6c0; }
+    .gp-est-acciones { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .gp-est-acciones .gp-buscar-suave { width: 240px; }
+    .gp-btn.gp-anadir { min-height: 38px; padding: 0 16px; gap: 6px; font-size: 13.5px; }
+    .gp-anadir svg { width: 16px; height: 16px; }
+
+    /* Panel desplegable de "+ Añadir estudiante" (en celular, hoja desde abajo). */
+    .gp-anadir-ancla { position: relative; flex: none; }
+    .gp-anadir-fondo { display: none; }
+    .gp-anadir-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 360px; box-sizing: border-box;
+      display: grid; gap: 12px; padding: 18px; background: #fff; border: 1px solid #e6edf8; border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(16, 24, 40, .14); cursor: default; }
+    .gp-anadir-panel h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--dl-tinta); }
+    .gp-anadir-panel .gp-btn { min-height: 40px; }
+
+    /* Tabla de estudiantes a lo ancho del panel, sin caja propia. */
+    .gp-est-tabla { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+    .gp-est-tabla th { padding: 10px 26px; text-align: left; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase;
+      color: #8a96b2; background: #f8fbff; border-top: 1px solid #eef2f9; border-bottom: 1px solid #eef2f9; }
+    .gp-est-tabla th:first-child { width: 48%; }
+    .gp-est-tabla th:last-child { width: 72px; }
+    .gp-est-tabla td { height: 60px; padding: 0 26px; border-bottom: 1px solid #f0f4fa; vertical-align: middle; }
+    .gp-est-nombre { font-weight: 600; color: var(--dl-tinta); }
+    .gp-est-persona { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .gp-est-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gp-iniciales { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: #eaf1ff;
+      color: #1747c2; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; }
+    .gp-est-correo { font-size: 13px; color: #4d5b7c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gp-est-acc { text-align: right; }
+    .gp-est-tabla td.gp-est-acc { padding: 0 18px 0 0; }
+    .gp-est-vacio td { height: 80px; text-align: center; color: #6b7690; }
+    .gp-pie-detalle { padding: 14px 26px; }
+    .gp-sin-estudiantes { flex: 1; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 40px 20px;
+      border-top: 1px solid #eef2f9; text-align: center; }
+    .gp-sin-estudiantes p { margin: 0; font-size: 14.5px; color: #4d5b7c; }
+    .gp-detalle-vacio { display: grid; place-content: center; text-align: center; padding: 40px 20px; }
+    .gp-detalle-vacio p { margin: 0; color: #6b7690; }
+
+    @media (max-width: 767.98px) {
+      .gp-crear-campos { grid-template-columns: minmax(0, 1fr); }
+      /* Un panel debajo del otro: primero Mis grupos y luego el grupo elegido. */
+      .gp-grupos { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .gp-panel { min-height: 0; }
+      .gp-detalle { scroll-margin-top: 12px; }
+      .gp-detalle-cabeza { flex-direction: column; align-items: stretch; padding: 18px 16px; }
+      .gp-editar { padding: 18px 16px; }
+      .gp-est-barra { flex-direction: column; align-items: stretch; padding: 14px 16px; }
+      .gp-est-acciones { flex-direction: column; align-items: stretch; }
+      .gp-est-acciones .gp-buscar-suave { width: 100%; }
+      .gp-btn.gp-anadir { width: 100%; }
+      .gp-sin-estudiantes .gp-btn.gp-anadir { width: auto; }
+      /* Estudiante en una fila: iniciales, nombre y debajo el correo; "⋯" a la derecha. */
+      .gp-est-tabla, .gp-est-tabla tbody { display: block; }
+      .gp-est-tabla thead { display: none; }
+      .gp-est-tabla tr { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "av nombre acc" "av correo acc";
+        align-items: center; column-gap: 12px; row-gap: 2px; padding: 12px 8px 12px 16px; border-bottom: 1px solid #f0f4fa; }
+      .gp-est-tabla td { height: auto; padding: 0; border: 0; }
+      .gp-est-nombre, .gp-est-persona { display: contents; }
+      .gp-iniciales { grid-area: av; }
+      .gp-est-texto { grid-area: nombre; align-self: end; }
+      .gp-est-correo { grid-area: correo; align-self: start; }
+      .gp-est-tabla td.gp-est-acc { grid-area: acc; padding: 0; }
+      .gp-est-tabla tr.gp-est-vacio { display: block; padding: 24px 16px; }
+      .gp-pie-detalle { padding: 12px 16px; }
+      /* "Añadir estudiante": hoja desde abajo con fondo oscuro. */
+      .gp-anadir-fondo { display: block; position: fixed; inset: 0; z-index: 60; background: rgba(10, 23, 51, .4); }
+      .gp-anadir-panel { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 61; width: auto; max-height: 85dvh; overflow-y: auto;
+        padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
     }
   `]
 })
@@ -1566,8 +2286,9 @@ export class GruposComponent {
   editando = signal<number | null>(null);
   nombreEdicion = '';
   espacioEdicion = '';
-  correos: Record<number, string> = {};
-  nombres: Record<number, string> = {};
+  catalogo = signal<Persona[]>([]);
+  busquedaAsignar = signal('');
+  correoAsignar = signal('');
   /** Búsqueda, página y menú "⋯" (todo en el navegador, con lo que ya llegó del backend). */
   busqueda = signal('');
   pagina = signal(1);
@@ -1587,17 +2308,56 @@ export class GruposComponent {
     const q = this.busquedaEstudiante().trim().toLowerCase();
     return (this.actual()?.estudiantes ?? []).filter((e) => !q || e.nombre.toLowerCase().includes(q) || e.email.toLowerCase().includes(q));
   });
-  readonly paginaEstudiantesLista = computed(() => paginar(this.estudiantesFiltrados(), this.paginaEstudiantes(), 10));
+  readonly paginaEstudiantesLista = computed(() => paginar(this.estudiantesFiltrados(), this.paginaEstudiantes(), 8));
+  /** Id del menú "⋯" de un estudiante (negativo y lejos de los ids de grupo, que también usan el menú). */
+  menuEstudiante(id: number) { return -1000000 - id; }
+  readonly disponibles = computed(() => {
+    const ya = new Set((this.actual()?.estudiantes ?? []).map((estudiante) => estudiante.email.toLowerCase()));
+    const q = this.busquedaAsignar().trim().toLowerCase();
+    return this.catalogo().filter((estudiante) => !ya.has(estudiante.email.toLowerCase())
+      && (!q || estudiante.nombre.toLowerCase().includes(q) || estudiante.email.toLowerCase().includes(q)));
+  });
   puedeGestionar() { return this.auth.puede('GESTIONAR_ESPACIOS_ACADEMICOS'); }
-  constructor() { this.cargar(); }
+  constructor() {
+    this.cargar();
+    if (this.puedeGestionar()) this.cargarCatalogo();
+  }
   alternarNuevo() { this.nuevo.set(!this.nuevo()); }
+  /** Panel de "+ Añadir estudiante": el mismo formulario de asignar, desplegable. */
+  anadirAbierto = signal(false);
+  alternarAnadir() {
+    const abrir = !this.anadirAbierto();
+    this.menuAbierto.set(null);
+    this.anadirAbierto.set(abrir);
+    if (abrir) setTimeout(() => document.querySelector<HTMLElement>('.gp-anadir-panel input')?.focus());
+  }
+  cerrarAnadir(devolverFoco = false) {
+    if (!this.anadirAbierto()) return;
+    this.anadirAbierto.set(false);
+    if (devolverFoco) document.getElementById('gp-anadir')?.focus();
+  }
+  /** "Estudiante de práctica" → "EP": primera letra del primer y del último nombre. */
+  iniciales(nombre: string) {
+    const partes = nombre.trim().split(/\s+/).filter(Boolean);
+    if (!partes.length) return '?';
+    return ((partes[0][0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase();
+  }
+  /** Elegir desde la lista; en celular la página baja sola hasta el panel del grupo. */
+  elegirDeLista(id: number) {
+    this.elegir(id);
+    if (matchMedia('(max-width: 767.98px)').matches) {
+      setTimeout(() => document.getElementById('gp-detalle')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  }
   alternarMenu(id: number) {
     const abrir = this.menuAbierto() !== id;
+    this.anadirAbierto.set(false);
     this.menuAbierto.set(abrir ? id : null);
     if (abrir) setTimeout(() => document.querySelector<HTMLElement>('.gp-menu [role="menuitem"]')?.focus());
   }
-  /** Cierra el menú "⋯" (clic afuera o Escape); con Escape el foco vuelve a su botón. */
+  /** Cierra el menú "⋯" y el panel de añadir (clic afuera o Escape); con Escape el foco vuelve a su botón. */
   cerrarMenu(devolverFoco = false) {
+    this.cerrarAnadir(devolverFoco);
     const id = this.menuAbierto();
     if (id === null) return;
     this.menuAbierto.set(null);
@@ -1645,8 +2405,10 @@ export class GruposComponent {
     });
   }
   agregar(id: number) {
-    this.http.post(`/api/docente/grupos/${id}/estudiantes`, { nombre: this.nombres[id] ?? '', email: this.correos[id] ?? '' }).subscribe({
-      next: () => { this.nombres[id] = ''; this.correos[id] = ''; this.error.set(''); this.cargar(); },
+    const email = this.correoAsignar();
+    if (!email) { this.error.set('Elige un estudiante dado de alta.'); return; }
+    this.http.post(`/api/docente/grupos/${id}/estudiantes`, { nombre: '', email }).subscribe({
+      next: () => { this.correoAsignar.set(''); this.busquedaAsignar.set(''); this.error.set(''); this.anadirAbierto.set(false); this.cargar(); },
       error: (falla) => this.error.set(mensajeError(falla))
     });
   }
@@ -1656,11 +2418,20 @@ export class GruposComponent {
   elegir(id: number) {
     if (this.seleccionado() !== id) {
       this.busquedaEstudiante.set('');
+      this.busquedaAsignar.set('');
+      this.correoAsignar.set('');
       this.paginaEstudiantes.set(1);
+      this.anadirAbierto.set(false);
       if (this.confirmarBorrar() !== id) this.confirmarBorrar.set(null);
       if (this.editando() !== id) this.editando.set(null);
     }
     this.seleccionado.set(id);
+  }
+  private cargarCatalogo() {
+    this.http.get<Persona[]>('/api/docente/estudiantes').subscribe({
+      next: (dato) => this.catalogo.set(dato),
+      error: (falla) => this.error.set(mensajeError(falla))
+    });
   }
   private cargar() {
     this.http.get<Grupo[]>('/api/docente/grupos').subscribe((dato) => {
@@ -1676,224 +2447,324 @@ type FiltroSesion = 'TODAS' | 'SIN_INICIAR' | 'EN_CURSO' | 'FINALIZADO';
 
 @Component({
   selector: 'app-programar',
-  imports: [MarcoDocenteComponent, FormsModule, RouterLink, PaginacionGpComponent],
+  host: { '(document:click)': 'menuAbierto.set(null)', '(document:keydown.escape)': 'escape()' },
+  imports: [IconoComponent, MarcoDocenteComponent, FormsModule, RouterLink, PaginacionGpComponent],
   template: `
-    <app-marco-docente [enlaces]="enlaces">
+    <app-marco-docente [enlaces]="enlaces" descripcion="Agenda un caso publicado con un grupo y abre la sesión cuando corresponda.">
       <section class="gp">
-        <header class="gp-titulo">
-          <div>
-            <h1>Programar</h1>
-            <p>Agenda un caso publicado con un grupo y abre la sesión cuando corresponda.</p>
-          </div>
-        </header>
-        @if (error()) { <p class="gp-error" role="alert">{{ error() }}</p> }
-        @if (ok()) { <p class="gp-ok" role="status">{{ ok() }}</p> }
+        @if (error() && !panelAbierto()) { <p class="gp-error" role="alert">{{ error() }}</p> }
+        @if (ok() && !panelAbierto()) { <p class="gp-ok" role="status">{{ ok() }}</p> }
 
-        <div class="pg-arriba">
-          <form class="gp-tarjeta pg-form" (ngSubmit)="principal()" aria-label="Programar una sesión">
-            <fieldset class="pg-seccion">
-              <legend><span class="pg-num" aria-hidden="true">1</span> Caso y grupo</legend>
-              <div class="pg-dos">
-                <label class="gp-campo"><span>Caso publicado</span>
+        @if (panelAbierto()) {
+          <div class="pg-velo" aria-hidden="true" (click)="pedirCierre()"></div>
+          <form class="pg-panel" role="dialog" aria-modal="true" aria-labelledby="titulo-programar" (click)="$event.stopPropagation()"
+            (ngSubmit)="principal()" (input)="tocado = true" (change)="tocado = true">
+            <header class="pg-panel-cabeza">
+              <div>
+                <h2 id="titulo-programar">{{ editandoId() ? 'Editar convocatoria' : 'Programar sesión' }}</h2>
+                <p>Agenda un caso publicado con uno de tus grupos.</p>
+              </div>
+              <button type="button" class="pg-cerrar" aria-label="Cerrar" (click)="pedirCierre()">×</button>
+            </header>
+
+            <div class="pg-panel-cuerpo">
+              @if (error()) { <p class="gp-error" role="alert">{{ error() }}</p> }
+              @if (ok()) { <p class="gp-ok" role="status">{{ ok() }}</p> }
+              <fieldset class="pg-seccion">
+                <legend>Caso y grupo</legend>
+                <label class="pg-campo"><span>Caso publicado</span>
                   <select name="casoId" [(ngModel)]="casoId">
                     @if (!publicados().length) { <option [ngValue]="0">No tienes casos publicados</option> }
                     @for (caso of publicados(); track caso.id) { <option [ngValue]="caso.id">{{ caso.nombre }}</option> }
                   </select>
                 </label>
-                <label class="gp-campo"><span>Grupo</span>
+                <label class="pg-campo"><span>Grupo</span>
                   <select name="grupoId" [(ngModel)]="grupoId">
                     @for (grupo of grupos(); track grupo.id) { <option [ngValue]="grupo.id">{{ grupo.nombre }} · {{ grupo.espacioAcademico }}</option> }
                   </select>
                 </label>
-              </div>
-            </fieldset>
+              </fieldset>
 
-            <fieldset class="pg-seccion">
-              <legend><span class="pg-num" aria-hidden="true">2</span> Horario</legend>
-              <div class="pg-dos">
-                <label class="gp-campo"><span>Inicio</span><input name="inicio" type="datetime-local" [(ngModel)]="inicio" /></label>
-                <label class="gp-campo"><span>Fin</span><input name="fin" type="datetime-local" [(ngModel)]="fin" /></label>
-              </div>
-              <div class="pg-dos">
-                <div class="pg-con-ayuda">
-                  <label class="gp-campo"><span>Tiempo máximo (min)</span>
-                    <input name="tiempoMax" type="number" min="1" [(ngModel)]="tiempoMax" aria-describedby="ayuda-tiempo" />
-                  </label>
-                  <p class="gp-ayuda" id="ayuda-tiempo">No puede superar el tiempo estimado del caso.</p>
+              <fieldset class="pg-seccion">
+                <legend>Horario</legend>
+                <div class="pg-dos">
+                  <label class="pg-campo"><span>Inicio</span><input name="inicio" type="datetime-local" [(ngModel)]="inicio" /></label>
+                  <label class="pg-campo"><span>Fin</span><input name="fin" type="datetime-local" [(ngModel)]="fin" /></label>
                 </div>
-                <div class="pg-con-ayuda">
-                  <label class="gp-campo"><span>Tolerancia de ingreso (min)</span>
-                    <input name="tolerancia" type="number" min="0" [(ngModel)]="tolerancia" aria-describedby="ayuda-tolerancia" />
+                <div class="pg-dos">
+                  <label class="pg-campo"><span>Tiempo máximo</span>
+                    <span class="pg-unidad"><input name="tiempoMax" type="number" min="1" [(ngModel)]="tiempoMax" aria-describedby="ayuda-horario" /><i aria-hidden="true">min</i></span>
                   </label>
-                  <p class="gp-ayuda" id="ayuda-tolerancia">Después de este tiempo nadie puede iniciar.</p>
+                  <label class="pg-campo"><span>Tolerancia de ingreso</span>
+                    <span class="pg-unidad"><input name="tolerancia" type="number" min="0" [(ngModel)]="tolerancia" aria-describedby="ayuda-horario" /><i aria-hidden="true">min</i></span>
+                  </label>
                 </div>
-              </div>
-            </fieldset>
+                <p class="pg-ayuda" id="ayuda-horario">Máximo hasta {{ casoElegido()?.tiempoEstimadoMin ?? '—' }} min (lo que dura el caso). Pasada la tolerancia, nadie más puede iniciar.</p>
+              </fieldset>
 
-            <fieldset class="pg-seccion">
-              <legend><span class="pg-num" aria-hidden="true">3</span> Lugar y mensaje</legend>
-              <label class="gp-campo"><span>Lugar (si aplica)</span><input name="lugar" [(ngModel)]="lugar" placeholder="Ej. Aula 302 o Virtual" /></label>
-              <label class="gp-campo"><span>Mensaje para los estudiantes</span>
-                <textarea name="mensaje" [(ngModel)]="mensaje" placeholder="Opcional. Aparece en el correo y en la pantalla antes de iniciar."></textarea>
-              </label>
-            </fieldset>
-
-            <div class="pg-pie">
-              <p class="gp-ayuda">Al agendar, cada estudiante recibe por correo la URL y su código de acceso.
-                <button type="button" class="pg-enlace" (click)="borrador()">Guardar borrador</button></p>
-              <div class="pg-botones">
-                <button class="gp-btn gp-btn-borde gp-btn-pildora" type="button" (click)="limpiar()">{{ editandoId() ? 'Cancelar edición' : 'Limpiar' }}</button>
-                <button class="gp-btn gp-btn-oscuro gp-btn-pildora" type="submit">{{ editandoId() ? 'Guardar cambios' : 'Agendar y notificar' }}</button>
-              </div>
+              <fieldset class="pg-seccion">
+                <legend>Lugar y mensaje</legend>
+                <label class="pg-campo"><span>Lugar (si aplica)</span><input name="lugar" [(ngModel)]="lugar" placeholder="Ej. Aula 302 o Virtual" /></label>
+                <label class="pg-campo"><span>Mensaje para los estudiantes (opcional)</span>
+                  <textarea name="mensaje" [(ngModel)]="mensaje" placeholder="Aparece en el correo y antes de iniciar."></textarea>
+                </label>
+                <p class="pg-nota">Cada estudiante recibe por correo la URL y su <strong>código de acceso</strong>. La sesión queda “Sin iniciar” hasta que la abras.</p>
+              </fieldset>
             </div>
+
+            <footer class="pg-panel-pie">
+              @if (confirmarCierre()) {
+                <p class="pg-confirmar" role="alert">Tienes cambios sin guardar. ¿Cerrar de todos modos?</p>
+                <div class="pg-botones">
+                  <button class="gp-btn gp-btn-borde" type="button" (click)="confirmarCierre.set(false)">Seguir editando</button>
+                  <button class="gp-btn gp-btn-peligro-solido" type="button" (click)="cerrarPanel()">Cerrar sin guardar</button>
+                </div>
+              } @else {
+                <button class="pg-limpiar" type="button" (click)="limpiar(); tocado = false">{{ editandoId() ? 'Cancelar edición' : 'Limpiar' }}</button>
+                <div class="pg-botones">
+                  <button class="gp-btn gp-btn-borde" type="button" (click)="borrador(); tocado = false">Guardar borrador</button>
+                  <button class="gp-btn gp-btn-oscuro" type="submit">{{ editandoId() ? 'Guardar cambios' : 'Agendar y notificar' }}</button>
+                </div>
+              }
+            </footer>
           </form>
+        }
 
-          <aside class="gp-tarjeta pg-resumen" aria-labelledby="titulo-resumen">
-            <div class="pg-resumen-cabeza">
-              <h2 id="titulo-resumen">Resumen</h2>
-              <span class="pg-chip">{{ editandoId() ? 'Editando' : 'Por agendar' }}</span>
-            </div>
-            <p class="pg-resumen-caso">{{ casoElegido()?.nombre ?? 'Sin caso seleccionado' }}</p>
-            <dl class="pg-datos">
-              <div><dt>Grupo</dt><dd>{{ grupoElegido()?.nombre ?? '—' }}</dd></div>
-              <div><dt>Lugar</dt><dd>{{ lugar || 'Virtual' }}</dd></div>
-              <div><dt>Inicio</dt><dd>{{ inicio ? fecha(inicio) : '—' }}</dd></div>
-              <div><dt>Fin</dt><dd>{{ fin ? fecha(fin) : '—' }}</dd></div>
-            </dl>
-            <div class="pg-cifras">
-              <div><small>Máx.</small><strong>{{ tiempoMax || '—' }} min</strong></div>
-              <div><small>Ingreso</small><strong>{{ tolerancia }} min</strong></div>
-              <div><small>Estimado</small><strong>{{ casoElegido()?.tiempoEstimadoMin ?? '—' }} min</strong></div>
-            </div>
-            <p class="pg-resumen-nota">La sesión queda “Sin iniciar” hasta que la abras. Si no la cierras, el sistema la finaliza un día después de la fecha de fin.</p>
-          </aside>
-        </div>
-
-        <section class="gp-tarjeta pg-convocatorias" aria-labelledby="titulo-convocatorias">
+        <section class="pg-convocatorias" aria-labelledby="titulo-convocatorias">
           <div class="pg-conv-cabeza">
-            <h2 id="titulo-convocatorias">Convocatorias <span>({{ sesiones().length }})</span></h2>
+            <h2 id="titulo-convocatorias">Convocatorias <span>{{ sesiones().length }}</span></h2>
             <div class="pg-conv-herramientas">
-              <div class="pg-filtros" role="group" aria-label="Filtrar por estado">
-                @for (f of filtros; track f.valor) {
-                  <button type="button" [attr.aria-pressed]="filtroEstado() === f.valor" (click)="filtroEstado.set(f.valor); pagina.set(1)">{{ f.texto }}</button>
-                }
-              </div>
-              <label class="gp-buscar pg-buscar">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
+              <label class="pg-buscar">
+                <app-icono nombre="buscar" [tamano]="16" />
                 <span class="solo-lector">Buscar convocatoria por caso o código</span>
                 <input type="search" placeholder="Buscar caso o código" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); pagina.set(1)" />
               </label>
+              <button class="gp-btn gp-btn-oscuro pg-programar" id="pg-programar" type="button" (click)="abrirPanel()">
+                <app-icono nombre="mas" [tamano]="16" /> Programar sesión
+              </button>
             </div>
           </div>
-          <div class="gp-tabla-marco">
-            <div class="gp-tabla-scroll">
-              <table class="gp-tabla pg-tabla">
-                <thead><tr>
-                  <th scope="col">Código</th><th scope="col">Caso</th><th scope="col">Grupo</th><th scope="col">Inicio</th>
-                  <th scope="col">Estado</th><th scope="col" class="gp-dc">Acción</th>
-                </tr></thead>
-                <tbody>
-                  @for (sesion of paginaSesiones(); track sesion.id) {
-                    <tr>
-                      <td class="pg-codigo">{{ sesion.codigo }}</td>
-                      <td class="pg-caso">{{ sesion.caso }}</td>
-                      <td class="pg-tenue">{{ sesion.grupo }}</td>
-                      <td class="pg-tenue pg-fecha">{{ fecha(sesion.inicio) }}</td>
-                      <td><span class="pg-estado" [attr.data-estado]="sesion.estado">{{ etiquetaEstadoSesion(sesion.estado) }}</span></td>
-                      <td class="gp-dc">
-                        <div class="pg-acciones">
-                          @if (sesion.estado === 'SIN_INICIAR') {
-                            <button class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" type="button" (click)="cargarEdicion(sesion)"
-                              [attr.aria-label]="'Editar la convocatoria ' + sesion.codigo">Editar</button>
-                            <button class="gp-btn gp-btn-oscuro gp-btn-pildora gp-btn-chico" type="button" (click)="accion(sesion.id, 'iniciar')"
-                              [attr.aria-label]="'Iniciar la sesión ' + sesion.codigo">Iniciar</button>
-                          } @else if (sesion.estado === 'EN_CURSO') {
-                            <button class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" type="button" (click)="accion(sesion.id, 'finalizar')"
-                              [attr.aria-label]="'Finalizar la sesión ' + sesion.codigo">Finalizar</button>
-                            <a class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" routerLink="/docente/seguimiento">Bitácora</a>
-                          } @else {
-                            <a class="gp-btn gp-btn-borde gp-btn-pildora gp-btn-chico" routerLink="/docente/seguimiento">Bitácora y reportes</a>
+          <div class="pg-pestanas" role="group" aria-label="Filtrar por estado">
+            @for (f of filtros; track f.valor) {
+              <button type="button" class="pg-pestana" [class.activa]="filtroEstado() === f.valor" [attr.aria-pressed]="filtroEstado() === f.valor"
+                (click)="filtroEstado.set(f.valor); pagina.set(1)">{{ f.texto }} <span class="pg-cuenta">{{ conteo(f.valor) }}</span></button>
+            }
+          </div>
+            <table class="pg-tabla">
+              <thead><tr>
+                <th scope="col" class="pg-c-caso">Caso · código</th><th scope="col" class="pg-c-grupo">Grupo</th><th scope="col" class="pg-c-inicio">Inicio</th>
+                <th scope="col" class="pg-c-estado">Estado</th><th scope="col" class="pg-c-acciones">Acción</th>
+              </tr></thead>
+              <tbody>
+                @for (sesion of paginaSesiones(); track sesion.id) {
+                  @let cuando = fecha(sesion.inicio).split(' · ');
+                  <tr>
+                    <td class="pg-td-caso"><span class="pg-caso" [title]="sesion.caso">{{ sesion.caso }}</span><span class="pg-codigo">{{ sesion.codigo }}</span></td>
+                    <td class="pg-td-grupo"><span [title]="sesion.grupo">{{ sesion.grupo }}</span></td>
+                    <td class="pg-td-inicio"><span class="pg-dia">{{ cuando[0] }}</span><span class="pg-hora">{{ cuando[1] }}</span></td>
+                    <td class="pg-td-estado"><span class="pg-estado" [attr.data-estado]="sesion.estado"><i aria-hidden="true"></i>{{ etiquetaEstadoSesion(sesion.estado) }}</span></td>
+                    <td class="pg-td-acciones">
+                      <div class="pg-acciones" (click)="$event.stopPropagation()">
+                        @if (sesion.estado === 'SIN_INICIAR') {
+                          <button class="pg-principal" type="button" (click)="accion(sesion.id, 'iniciar')"
+                            [attr.aria-label]="'Iniciar la sesión ' + sesion.codigo">Iniciar</button>
+                        } @else if (sesion.estado === 'EN_CURSO') {
+                          <a class="pg-suave" [routerLink]="['/docente/seguimiento']" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Bitácora de la sesión ' + sesion.codigo">Bitácora <span aria-hidden="true">›</span></a>
+                        } @else {
+                          <a class="pg-suave" [routerLink]="['/docente/seguimiento']" [queryParams]="{ sesion: sesion.id }" [attr.aria-label]="'Reportes de la sesión ' + sesion.codigo">Ver reportes <span aria-hidden="true">›</span></a>
+                        }
+                        @if (sesion.estado === 'FINALIZADO') {
+                          <span class="pg-mas-vacio" aria-hidden="true"></span>
+                        } @else {
+                          <button type="button" class="pg-mas" [id]="'pg-mas-' + sesion.id" aria-haspopup="menu"
+                            [attr.aria-expanded]="menuAbierto() === sesion.id" [attr.aria-label]="'Más acciones de la sesión ' + sesion.codigo"
+                            (click)="alternarMenu(sesion.id, $event)"><app-icono nombre="puntos" [tamano]="20" /></button>
+                          @if (menuAbierto() === sesion.id) {
+                            <div class="pg-menu" role="menu" [attr.aria-label]="'Acciones de la sesión ' + sesion.codigo"
+                              [style.top.px]="menuPos().top" [style.bottom.px]="menuPos().bottom" [style.right.px]="menuPos().right">
+                              @if (sesion.estado === 'SIN_INICIAR') {
+                                <button type="button" role="menuitem" (click)="menuAbierto.set(null); cargarEdicion(sesion); abrirPanel()">Editar</button>
+                              } @else {
+                                <button type="button" role="menuitem" class="peligro" (click)="menuAbierto.set(null); accion(sesion.id, 'finalizar')">Finalizar</button>
+                              }
+                            </div>
                           }
-                        </div>
-                      </td>
-                    </tr>
-                  } @empty {
-                    <tr><td colspan="6" class="gp-vacio">{{ sesiones().length ? 'Ninguna convocatoria coincide con el filtro.' : 'Todavía no tienes convocatorias.' }}</td></tr>
-                  }
-                </tbody>
-              </table>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr class="pg-vacio"><td colspan="5">{{ sesiones().length ? 'Ninguna convocatoria coincide con el filtro.' : 'Todavía no tienes convocatorias.' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          @if (sesionesFiltradas().length) {
+            <div class="pg-pie-lista">
+              <app-paginacion-gp [total]="sesionesFiltradas().length" [pagina]="pagina()" [porPagina]="porPagina" [simple]="true"
+                que="convocatorias" prefijo="Mostrando " (cambiar)="pagina.set($event)" />
             </div>
-          </div>
-          <app-paginacion-gp [total]="sesionesFiltradas().length" [pagina]="pagina()" [porPagina]="10"
-            que="convocatorias" prefijo="Mostrando " (cambiar)="pagina.set($event)" />
+          }
         </section>
       </section>
     </app-marco-docente>
   `,
   styles: [ESTILOS_GP + `
-    .pg-arriba { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
-    .pg-form { padding: 10px 28px 24px; display: grid; }
-    .pg-seccion { margin: 0; padding: 22px 0; border: 0; border-bottom: 1px solid #edf1f7; display: grid; gap: 14px; min-width: 0; }
-    .pg-seccion legend { float: left; width: 100%; padding: 0; margin: 0 0 4px; display: flex; align-items: center; gap: 12px;
-      font-size: 16px; font-weight: 650; color: #0f1b3d; }
+    /* Lista de convocatorias: un panel blanco a lo ancho. */
+    .pg-convocatorias { position: relative; z-index: 1; min-width: 0; background: #fff; border: 1px solid #e6edf8; border-radius: 18px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, .03); --gp-pag-activa: #eef4ff; --gp-pag-activa-borde: #eef4ff; }
+    .pg-conv-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 18px 18px 6px; }
+    .pg-conv-cabeza h2 { margin: 0; font-size: 17px; font-weight: 800; color: var(--dl-tinta); }
+    .pg-conv-cabeza h2 span { font-weight: 500; color: #9aa6c0; }
+    .pg-conv-herramientas { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .pg-buscar { display: flex; align-items: center; gap: 8px; width: 230px; height: 38px; padding: 0 14px; box-sizing: border-box; border-radius: 999px;
+      background: #f5f8fe; color: #7a86a3; }
+    .pg-buscar:focus-within { box-shadow: 0 0 0 2px rgba(31, 92, 240, .35); }
+    .pg-buscar svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .pg-convocatorias .pg-buscar input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0;
+      background: transparent; box-shadow: none; outline: none; font: inherit; font-size: 13px; color: var(--dl-tinta); }
+    .pg-convocatorias .pg-buscar input[type="search"]::placeholder { color: #7a86a3; }
+    .gp-btn.pg-programar { min-height: 38px; padding: 0 16px; gap: 6px; font-size: 13.5px; }
+    .pg-programar svg { width: 16px; height: 16px; }
+
+    /* Pestañas de texto subrayadas, con su número. */
+    .pg-pestanas { display: flex; gap: 22px; padding: 0 18px; overflow-x: auto; scrollbar-width: none; }
+    .pg-pestanas::-webkit-scrollbar { display: none; }
+    .pg-pestana { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0; border: 0; border-bottom: 2px solid transparent;
+      background: none; color: #4d5b7c; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; box-shadow: none; }
+    .pg-pestana:hover, .pg-pestana:active { color: var(--dl-tinta); transform: none; }
+    .pg-pestana.activa { color: var(--dl-tinta); border-bottom-color: #1f5cf0; }
+    .pg-cuenta { min-width: 18px; padding: 1px 6px; box-sizing: border-box; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px;
+      text-align: center; color: #9aa6c0; background: #edf1f8; }
+    .pg-pestana.activa .pg-cuenta { color: #fff; background: #1f5cf0; }
+    .pg-pestana:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; border-radius: 4px; }
+
+    /* Tabla dentro del panel, sin caja propia. */
+    .pg-tabla { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+    .pg-tabla th { padding: 10px 18px; text-align: left; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase;
+      color: #8a96b2; background: #f8fbff; border-top: 1px solid #eef2f9; border-bottom: 1px solid #eef2f9; white-space: nowrap; }
+    .pg-c-grupo { width: 18%; } .pg-c-inicio { width: 15%; } .pg-c-estado { width: 13%; } .pg-c-acciones { width: 200px; }
+    .pg-tabla th.pg-c-acciones { text-align: right; }
+    .pg-tabla td { height: 62px; padding: 0 18px; box-sizing: border-box; vertical-align: middle; border-bottom: 1px solid #f0f4fa; }
+    .pg-td-caso > span, .pg-td-inicio > span { display: block; }
+    .pg-caso { font-weight: 600; color: var(--dl-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pg-codigo { margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: 12px; color: #8a96b2; }
+    .pg-td-grupo { font-size: 13.5px; color: #4d5b7c; }
+    .pg-td-grupo span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pg-dia { font-size: 13.5px; color: var(--dl-tinta); white-space: nowrap; }
+    .pg-hora { margin-top: 2px; font-size: 12px; color: #8a96b2; white-space: nowrap; }
+    .pg-estado { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #5b6b8c; white-space: nowrap; }
+    .pg-estado i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #9fb2d6; }
+    .pg-estado[data-estado="EN_CURSO"] { color: #1747c2; }
+    .pg-estado[data-estado="EN_CURSO"] i { background: #2a7bff; box-shadow: 0 0 0 3px rgba(42, 123, 255, .18); }
+    .pg-estado[data-estado="FINALIZADO"] { color: #17683d; }
+    .pg-estado[data-estado="FINALIZADO"] i { background: #22a55a; }
+    .pg-td-acciones { text-align: right; }
+    .pg-vacio td { height: 90px; text-align: center; color: #6b7690; }
+    .pg-pie-lista { padding: 14px 18px; }
+
+    .pg-acciones { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px; }
+    .pg-principal, .pg-suave { min-height: 32px; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 999px;
+      font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; }
+    .pg-principal { border: 0; background: var(--dl-degradado); color: #fff; }
+    .pg-principal:hover { filter: brightness(1.06); }
+    .pg-suave { padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: #1f5cf0; }
+    .pg-suave:hover { background: #eef4ff; }
+    .pg-mas, .pg-mas-vacio { flex: none; width: 34px; height: 34px; }
+    .pg-mas { display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #8a96b2; cursor: pointer; box-shadow: none; }
+    .pg-mas svg { width: 17px; height: 17px; fill: currentColor; }
+    .pg-mas:hover, .pg-mas[aria-expanded="true"] { background: #eef2f9; }
+    .pg-principal:focus-visible, .pg-suave:focus-visible, .pg-mas:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; }
+    /* Fijo a la ventana: la tabla que se desplaza de lado no lo recorta. */
+    .pg-menu { position: fixed; z-index: 50; min-width: 160px; padding: 4px; display: grid; gap: 2px; text-align: left;
+      background: #fff; border: 1px solid #e6ecf6; border-radius: 10px; box-shadow: 0 8px 20px rgba(16, 24, 40, .10); }
+    .pg-menu button { min-height: 36px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: 7px; background: transparent;
+      color: var(--dl-tinta); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .pg-menu button:hover, .pg-menu button:focus-visible { background: #f2f6ff; outline: none; }
+    .pg-menu .peligro { color: #a4271b; }
+    .pg-menu .peligro:hover { background: #fdf1f0; }
+
+    /* Formulario en panel lateral desde la derecha, con velo oscuro detrás. */
+    .pg-velo { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 27, 61, .28); animation: pg-aparecer .2s ease; }
+    .pg-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 1001; width: 480px; max-width: 100%; box-sizing: border-box;
+      display: flex; flex-direction: column; background: #fff; box-shadow: -12px 0 32px rgba(15, 27, 61, .12); animation: pg-entrar .24s ease-out; }
+    @keyframes pg-aparecer { from { opacity: 0; } }
+    @keyframes pg-entrar { from { transform: translateX(100%); } }
+    @media (prefers-reduced-motion: reduce) { .pg-velo, .pg-panel { animation: none; } }
+    .pg-panel-cabeza { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px 16px;
+      border-bottom: 1px solid #eef2f9; }
+    .pg-panel-cabeza h2 { margin: 0; font-size: 18px; font-weight: 800; color: var(--dl-tinta); }
+    .pg-panel-cabeza p { margin: 2px 0 0; font-size: 13px; color: #7a86a3; }
+    .pg-cerrar { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 10px; background: #f3f6fc;
+      color: #4d5b7c; font: inherit; font-size: 18px; line-height: 1; cursor: pointer; box-shadow: none; }
+    .pg-cerrar:hover { background: #e8eef9; transform: none; }
+    .pg-panel-cuerpo { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 22px 18px; }
+    .pg-panel-cuerpo > .gp-error, .pg-panel-cuerpo > .gp-ok { margin-top: 14px; }
+    .pg-seccion { margin: 0; padding: 18px 0; border: 0; border-bottom: 1px solid #eef2f9; display: grid; gap: 12px; min-width: 0; }
+    .pg-seccion:last-child { border-bottom: 0; }
+    .pg-seccion legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+      text-transform: uppercase; color: #8a96b2; }
     .pg-seccion legend + * { clear: both; }
-    .pg-num { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 50%; background: #e8eefc;
-      color: #2f5bd3; font-size: 13px; font-weight: 800; }
-    .pg-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-    .pg-con-ayuda { display: grid; gap: 6px; align-content: start; }
-    .pg-pie { padding-top: 22px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
-    .pg-pie > .gp-ayuda { max-width: 380px; line-height: 1.45; }
-    .pg-enlace { margin-left: 4px; padding: 0; border: 0; background: none; color: #2f5bd3; font: inherit; font-weight: 600;
-      text-decoration: underline; cursor: pointer; }
-    .pg-enlace:focus-visible { outline: 3px solid rgba(59, 108, 255, .35); outline-offset: 2px; border-radius: 4px; }
+    .pg-dos { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+    .pg-campo { display: grid; gap: 6px; min-width: 0; }
+    .pg-campo > span:first-child { font-size: 12.5px; font-weight: 600; color: #4d5b7c; text-transform: none; letter-spacing: 0; }
+    .pg-panel .pg-campo input:not([type="checkbox"]), .pg-panel .pg-campo select, .pg-panel .pg-campo textarea {
+      width: 100%; min-width: 0; box-sizing: border-box; height: 40px; padding: 0 12px; border: 1px solid #e1e9f6; border-radius: 12px; background-color: #f8fbff;
+      color: var(--dl-tinta); font: inherit; font-size: 13.5px; box-shadow: none; }
+    .pg-panel .pg-campo input[type="datetime-local"] { padding: 0 8px 0 10px; font-size: 13px; }
+    .pg-panel .pg-campo textarea { height: auto; min-height: 72px; padding: 10px 12px; resize: vertical; }
+    .pg-panel .pg-campo input:focus, .pg-panel .pg-campo select:focus, .pg-panel .pg-campo textarea:focus {
+      outline: none; border-color: #1f5cf0; box-shadow: 0 0 0 3px rgba(31, 92, 240, .15); background-color: #fff; }
+    .pg-panel .pg-campo input::placeholder, .pg-panel .pg-campo textarea::placeholder { color: #9aa6c0; }
+    .pg-unidad { position: relative; display: block; }
+    .pg-panel .pg-unidad input:not([type="checkbox"]) { padding-right: 44px; -moz-appearance: textfield; }
+    .pg-unidad input::-webkit-inner-spin-button, .pg-unidad input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .pg-unidad i { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 12.5px; color: #8a96b2; pointer-events: none; }
+    .pg-ayuda { margin: 0; font-size: 12px; line-height: 1.45; color: #7a86a3; }
+    .pg-nota { margin: 2px 0 0; padding: 10px 12px; border-radius: 12px; background: #f5f8fe; font-size: 12.5px; line-height: 1.45; color: #4d5b7c; }
+    .pg-nota strong { color: var(--dl-tinta); }
+    .pg-panel-pie { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 22px;
+      border-top: 1px solid #eef2f9; background: #fff; }
     .pg-botones { display: flex; gap: 10px; }
-    .pg-botones .gp-btn { min-height: 36px; padding: 0 16px; }
-    .pg-resumen { position: sticky; top: 16px; padding: 22px 22px 20px; display: grid; gap: 14px; }
-    .pg-resumen-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .pg-resumen-cabeza h2 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
-    .pg-chip { padding: 4px 10px; border-radius: 999px; background: #eef1f6; color: #3d4a66; font-size: 11.5px; font-weight: 700;
-      letter-spacing: .06em; text-transform: uppercase; }
-    .pg-resumen-caso { margin: 0; font-size: 15px; font-weight: 600; color: #3d4a66; }
-    .pg-datos { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
-    .pg-datos dt { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #5b6680; }
-    .pg-datos dd { margin: 2px 0 0; font-size: 14px; color: #0f1b3d; overflow-wrap: anywhere; }
-    .pg-cifras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-bottom: 16px; border-bottom: 1px solid #edf1f7; }
-    .pg-cifras div { display: grid; gap: 2px; justify-items: center; padding: 10px 4px; border: 1px solid #e6ebf5; border-radius: 12px; background: #f8fafd; }
-    .pg-cifras small { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #5b6680; }
-    .pg-cifras strong { font-size: 17px; font-weight: 800; color: #0f1b3d; white-space: nowrap; }
-    .pg-resumen-nota { margin: 0; font-size: 13px; line-height: 1.5; color: #5b6680; }
-    .pg-convocatorias { padding: 24px 26px 20px; display: grid; gap: 16px; }
-    .pg-conv-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
-    .pg-conv-cabeza h2 { margin: 0; font-size: 16px; font-weight: 650; color: #0f1b3d; }
-    .pg-conv-cabeza h2 span { font-weight: 500; color: #6b7690; font-size: 14px; }
-    .pg-conv-herramientas { display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: 400px; max-width: 100%; flex: 0 0 auto; }
-    .pg-filtros { display: flex; width: 100%; gap: 2px; padding: 4px; border-radius: 999px; background: #f1f4fa; box-sizing: border-box; }
-    .pg-filtros button { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent; color: #1a2744;
-      font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-    .pg-filtros button[aria-pressed="true"] { background: #0a1733; color: #fff; font-weight: 700; }
-    .pg-filtros button:focus-visible { outline: 3px solid rgba(59, 108, 255, .35); outline-offset: 1px; }
-    .pg-buscar { width: 100%; }
-    .pg-codigo { font-weight: 700; white-space: nowrap; }
-    .pg-caso { font-weight: 500; min-width: 180px; max-width: 260px; }
-    .pg-tenue { color: #5b6680; }
-    .pg-fecha { white-space: nowrap; }
-    .pg-estado { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap;
-      background: #eef1f6; color: #3d4a66; }
-    .pg-estado[data-estado="EN_CURSO"] { background: #e6efff; color: #2753c9; }
-    .pg-estado[data-estado="FINALIZADO"] { background: #e3f5ea; color: #1b6f45; }
-    .pg-acciones { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-    @media (max-width: 1100px) {
-      .pg-arriba { grid-template-columns: minmax(0, 1fr); }
-      .pg-resumen { position: static; }
-    }
-    @media (max-width: 720px) {
+    .pg-botones .gp-btn { min-height: 40px; padding: 0 18px; font-size: 13.5px; white-space: nowrap; }
+    .pg-limpiar { padding: 8px 4px; border: 0; background: none; color: #33415c; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+      box-shadow: none; white-space: nowrap; }
+    .pg-limpiar:hover { color: var(--dl-tinta); text-decoration: underline; transform: none; }
+    .pg-confirmar { margin: 0; font-size: 13px; font-weight: 600; color: #9b1c12; }
+    .pg-cerrar:focus-visible, .pg-limpiar:focus-visible, .pg-botones .gp-btn:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; }
+
+    @media (max-width: 767.98px) {
+      /* Arriba de la lista: buscador y "+ Programar sesión" a lo ancho. */
+      .pg-conv-cabeza { flex-direction: column; align-items: stretch; padding: 16px 14px 4px; }
+      .pg-conv-herramientas { flex-direction: column; align-items: stretch; }
+      .pg-buscar { width: 100%; }
+      .pg-pestanas { padding: 0 14px; gap: 18px; }
+      /* Cada convocatoria apilada: caso y código; grupo · fecha y hora; estado y acción. */
+      .pg-tabla, .pg-tabla tbody { display: block; }
+      .pg-tabla thead { display: none; }
+      .pg-tabla tr { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; padding: 12px 8px 10px 14px; border-top: 1px solid #f0f4fa; }
+      .pg-tabla tr::after { content: ""; order: 4; flex-basis: 100%; height: 0; }
+      .pg-tabla td { height: auto; padding: 0; border: 0; }
+      .pg-td-caso { order: 1; flex-basis: 100%; padding-right: 6px !important; }
+      .pg-caso { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+      .pg-td-grupo { order: 2; flex: 0 1 auto; min-width: 0; max-width: calc(100% - 160px); font-size: 13px; }
+      .pg-td-inicio { order: 3; flex: none; padding-left: 5px !important; font-size: 13px; white-space: nowrap; }
+      .pg-td-inicio::before { content: "· "; color: #8a96b2; }
+      .pg-td-inicio > span { display: inline; }
+      .pg-dia { font-size: 13px; color: #4d5b7c; }
+      .pg-hora { margin: 0 0 0 4px; font-size: 13px; color: #8a96b2; }
+      .pg-td-estado { order: 5; margin-top: 4px; }
+      .pg-td-acciones { order: 6; margin: 4px 0 0 auto; }
+      .pg-tabla tr.pg-vacio { display: block; padding: 24px 14px; text-align: center; }
+      .pg-pie-lista { padding: 12px 14px; border-top: 1px solid #f0f4fa; }
+      /* El formulario ocupa toda la pantalla, con los botones fijos abajo y un campo debajo del otro. */
+      .pg-panel { width: 100%; }
+      .pg-panel-cabeza { padding: 16px 16px 14px; }
+      .pg-panel-cuerpo { padding: 4px 16px 16px; }
       .pg-dos { grid-template-columns: minmax(0, 1fr); }
-      .pg-form { padding: 6px 16px 18px; }
-      .pg-convocatorias { padding: 18px 14px; }
-      .pg-conv-cabeza { flex-direction: column; align-items: stretch; }
-      .pg-conv-herramientas { width: 100%; }
-      .pg-botones { width: 100%; }
-      .pg-botones .gp-btn { flex: 1; }
+      .pg-panel-pie { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+      .pg-limpiar { justify-self: start; padding: 4px 2px; }
+      .pg-botones { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+      .pg-botones .gp-btn { padding: 0 10px; }
     }
   `]
 })
@@ -1932,8 +2803,85 @@ export class ProgramarComponent {
     return this.sesiones().filter((s) => (estado === 'TODAS' || s.estado === estado)
       && (!q || q.split(/\s+/).every((t) => s.caso.toLowerCase().includes(t) || s.codigo.toLowerCase().includes(t) || s.grupo.toLowerCase().includes(t))));
   });
-  readonly paginaSesiones = computed(() => paginar(this.sesionesFiltradas(), this.pagina(), 10));
+  readonly porPagina = 7;
+  readonly paginaSesiones = computed(() => paginar(this.sesionesFiltradas(), this.pagina(), this.porPagina));
+  conteo(estado: FiltroSesion) {
+    return estado === 'TODAS' ? this.sesiones().length : this.sesiones().filter((s) => s.estado === estado).length;
+  }
+  /** Panel lateral con el formulario. "tocado": hay cambios sin guardar desde que se abrió. */
+  panelAbierto = signal(false);
+  confirmarCierre = signal(false);
+  tocado = false;
+  abrirPanel() {
+    this.menuAbierto.set(null);
+    this.confirmarCierre.set(false);
+    this.tocado = false;
+    this.error.set('');
+    if (!this.editandoId()) this.ok.set('');
+    this.panelAbierto.set(true);
+    setTimeout(() => document.querySelector<HTMLElement>('.pg-panel select')?.focus());
+  }
+  /** ×, Esc o clic en el velo: si hay cambios sin guardar, pregunta antes de cerrar. */
+  pedirCierre() {
+    if (this.tocado && !this.confirmarCierre()) {
+      this.confirmarCierre.set(true);
+      setTimeout(() => document.querySelector<HTMLElement>('.pg-panel-pie .gp-btn')?.focus());
+      return;
+    }
+    if (!this.tocado) this.cerrarPanel();
+  }
+  /** Cierra el panel. Si se descartan cambios o se termina una edición, el formulario vuelve al borrador guardado (o vacío). */
+  cerrarPanel(restablecer = this.tocado || !!this.editandoId()) {
+    this.panelAbierto.set(false);
+    this.confirmarCierre.set(false);
+    this.tocado = false;
+    if (restablecer) {
+      this.limpiar();
+      this.cargarBorrador();
+    }
+    this.error.set('');
+    setTimeout(() => document.getElementById('pg-programar')?.focus({ preventScroll: true }));
+  }
+  escape() {
+    if (this.menuAbierto() !== null) this.cerrarMenu();
+    else if (this.confirmarCierre()) this.confirmarCierre.set(false);
+    else if (this.panelAbierto()) this.pedirCierre();
+  }
+  /** Aviso corto de éxito en la página: se quita solo. */
+  private avisar(texto: string) {
+    this.ok.set(texto);
+    setTimeout(() => { if (this.ok() === texto) this.ok.set(''); }, 6000);
+  }
+  /** Menú "⋯" de cada convocatoria; fijo a la ventana para que la tabla no lo recorte. */
+  menuAbierto = signal<number | null>(null);
+  menuPos = signal<{ top: number | null; bottom: number | null; right: number }>({ top: null, bottom: null, right: 0 });
+  alternarMenu(id: number, evento: MouseEvent) {
+    const abrir = this.menuAbierto() !== id;
+    if (abrir) {
+      const b = (evento.currentTarget as HTMLElement).getBoundingClientRect();
+      const abajo = innerHeight - b.bottom > 120;
+      this.menuPos.set({ top: abajo ? b.bottom + 4 : null, bottom: abajo ? null : innerHeight - b.top + 4, right: innerWidth - b.right });
+      document.addEventListener('scroll', () => this.menuAbierto.set(null), { capture: true, once: true });
+      setTimeout(() => document.querySelector<HTMLElement>('.pg-menu [role="menuitem"]')?.focus());
+    }
+    this.menuAbierto.set(abrir ? id : null);
+  }
+  cerrarMenu() {
+    const id = this.menuAbierto();
+    if (id === null) return;
+    this.menuAbierto.set(null);
+    document.getElementById('pg-mas-' + id)?.focus();
+  }
   constructor() {
+    this.cargarBorrador();
+    const caso = Number(this.route.snapshot.queryParamMap.get('caso') || 0);
+    const grupo = Number(this.route.snapshot.queryParamMap.get('grupo') || 0);
+    if (caso) this.casoId = caso;
+    if (grupo) this.grupoId = grupo;
+    if (caso || grupo) this.panelAbierto.set(true);
+    this.cargar();
+  }
+  private cargarBorrador() {
     const guardado = localStorage.getItem('dilema-agenda');
     if (guardado) {
       try {
@@ -1948,9 +2896,6 @@ export class ProgramarComponent {
         this.mensaje = dato.mensaje ?? '';
       } catch { localStorage.removeItem('dilema-agenda'); }
     }
-    const grupo = Number(this.route.snapshot.queryParamMap.get('grupo') || 0);
-    if (grupo) this.grupoId = grupo;
-    this.cargar();
   }
   casoElegido() { return this.casos().find((c) => c.id === Number(this.casoId)) ?? null; }
   grupoElegido() { return this.grupos().find((g) => g.id === Number(this.grupoId)) ?? null; }
@@ -1999,9 +2944,9 @@ export class ProgramarComponent {
   agendar() {
     this.http.post<Sesion>('/api/docente/sesiones', this.cuerpoAgenda()).subscribe({
       next: () => {
-        this.ok.set('Convocatoria registrada. Los estudiantes reciben el aviso sin que el código quede visible.');
-        this.error.set('');
         localStorage.removeItem('dilema-agenda');
+        this.cerrarPanel(true);
+        this.avisar('Convocatoria registrada. Los estudiantes reciben el aviso sin que el código quede visible.');
         this.cargar();
       },
       error: (falla) => this.error.set(mensajeError(falla))
@@ -2019,16 +2964,15 @@ export class ProgramarComponent {
     this.mensaje = sesion.mensaje || '';
     this.ok.set('Estás editando la convocatoria ' + sesion.codigo + '.');
     this.error.set('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   guardarEdicion() {
     const id = this.editandoId();
     if (!id) return;
     this.http.put<Sesion>(`/api/docente/sesiones/${id}`, this.cuerpoAgenda()).subscribe({
       next: () => {
-        this.ok.set('Convocatoria actualizada. Los estudiantes reciben el aviso del cambio.');
-        this.error.set('');
         this.editandoId.set(null);
+        this.cerrarPanel(true);
+        this.avisar('Convocatoria actualizada. Los estudiantes reciben el aviso del cambio.');
         this.cargar();
       },
       error: (falla) => this.error.set(mensajeError(falla))
@@ -2066,93 +3010,271 @@ export class ProgramarComponent {
 
 @Component({
   selector: 'app-seguimiento',
-  imports: [MatButtonModule, MatCardModule, MarcoDocenteComponent, RouterLink, FormsModule],
+  host: { '(document:click)': 'exportarAbierto.set(false)', '(document:keydown.escape)': 'cerrarExportar()' },
+  imports: [IconoComponent, MatButtonModule, MatCardModule, MarcoDocenteComponent, RouterLink, FormsModule, PaginacionTablaComponent],
   template: `
-    <app-marco-docente [enlaces]="enlaces">
-      <section class="tablero">
-        <header class="saludo">
-          <h1>Reportes</h1>
-          <p>Bitácora en vivo y consulta de sesiones ya realizadas.</p>
-        </header>
-        <div class="dos-ancha reportes-grid">
-          <div class="filtros">
-            <label class="field"><span>Vista</span>
-              <select [(ngModel)]="vista" (ngModelChange)="cambiarVista()">
-                <option value="todas">Todas las convocatorias</option>
-                <option value="realizadas">Solo realizadas</option>
-              </select>
-            </label>
-            <label class="field"><span>Caso</span>
-              <select [(ngModel)]="sesionId" (ngModelChange)="ver($event)">
-                @for (sesion of sesionesVista(); track sesion.id) {
-                  <option [ngValue]="sesion.id">{{ sesion.caso }} · {{ sesion.grupo }}</option>
-                }
-              </select>
-            </label>
-            <label class="field"><span>Estudiante</span>
-              <input [(ngModel)]="busqueda" placeholder="Filtrar por estudiante" />
-            </label>
+    <app-marco-docente [enlaces]="enlaces" descripcion="Bitácora en vivo y consulta de sesiones ya realizadas.">
+      <div class="rp-pagina">
+        <div class="rp-barra">
+          <label class="rp-caso">
+            <span class="rp-caso-etiqueta">Caso</span>
+            <select class="rp-caso-select" [(ngModel)]="sesionId" (ngModelChange)="ver($event)" aria-label="Convocatoria">
+              @for (sesion of sesionesVista(); track sesion.id) {
+                <option [ngValue]="sesion.id">{{ sesion.caso }} · {{ sesion.grupo }}</option>
+              }
+            </select>
+            <svg class="rp-caso-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </label>
+          <div class="rp-vista" role="group" aria-label="Qué convocatorias ver">
+            <button type="button" [class.activa]="vista === 'todas'" [attr.aria-pressed]="vista === 'todas'"
+              (click)="vista = 'todas'; cambiarVista()">Todas las convocatorias</button>
+            <button type="button" [class.activa]="vista === 'realizadas'" [attr.aria-pressed]="vista === 'realizadas'"
+              (click)="vista = 'realizadas'; cambiarVista()">Solo realizadas</button>
           </div>
-          <div class="tabla-desborde">
-          <table>
-            <thead><tr><th>Estudiante</th><th>Estado</th><th>Puntaje</th><th>Nivel</th><th>Consulta</th></tr></thead>
-            <tbody>
-              @for (fila of visibles(); track fila.email) {
-                <tr>
-                  <td>{{ fila.estudiante }}<br><small>{{ fila.email }}</small></td>
-                  <td><span class="aviso-canal" [attr.data-estado]="fila.estado">{{ etiquetaFila(fila.estado) }}</span></td>
-                  <td>{{ fila.nota ?? '—' }} / 5,0</td>
-                  <td>{{ nivel(fila.nota) }}</td>
-                  <td class="consulta-cel">
-                    @if (fila.repeticionAutorizada) { <small>Repetición autorizada</small> }
-                    @if (fila.retroalimentacion) { <small>{{ fila.retroalimentacion }}</small> }
-                    @if (intentosDe(fila); as lista) {
-                      @if (lista.length) {
-                        <div class="intentos-fila">
-                          @if (lista.length > 1) {
-                            <select class="intento-menu" (change)="abrirIntento($event)" [attr.aria-label]="'Otros intentos de ' + fila.estudiante">
-                              <option value="" selected disabled>{{ lista.length }} intentos</option>
-                              @for (intento of lista; track intento.id) {
-                                <option [value]="intento.id">Intento {{ intento.numeroIntento }} · {{ etiquetaFila(intento.estado) }}</option>
-                              }
-                            </select>
-                          }
-                          <a class="btn-suave" [routerLink]="['/docente/seguimiento', lista[lista.length - 1].id]">Último intento</a>
-                        </div>
-                      } @else if (fila.participacionId) {
-                        <a class="btn-suave" [routerLink]="['/docente/seguimiento', fila.participacionId]">Ver respuestas</a>
-                      }
-                    }
-                  </td>
-                </tr>
-              } @empty { <tr><td colspan="5">No hay estudiantes en esta convocatoria.</td></tr> }
-            </tbody>
-          </table>
+          <div class="rp-exportar" (click)="$event.stopPropagation()">
+            <button type="button" class="rp-exportar-boton" id="rp-exportar" aria-haspopup="menu" [attr.aria-expanded]="exportarAbierto()"
+              [disabled]="!sesionId" (click)="alternarExportar()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></svg>
+              Exportar
+              <svg class="rp-exportar-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            @if (exportarAbierto()) {
+              <div class="rp-menu" role="menu" aria-label="Exportar reporte">
+                <button type="button" role="menuitem" (click)="exportar('csv')">CSV</button>
+                <button type="button" role="menuitem" (click)="exportar('pdf')">PDF</button>
+                <button type="button" role="menuitem" (click)="exportar('xlsx')">Excel</button>
+              </div>
+            }
           </div>
-          <aside class="tarjeta stack ficha-cohorte resumen-agenda convoca-item">
-            <h2>Ficha de cohorte</h2>
-            @if (aviso()) { <p class="resumen-nota">{{ aviso() }}</p> }
-            <div class="resumen-cifras">
-              <article><small>Promedio</small><strong>{{ promedio() }}</strong></article>
-              <article><small>Hechos</small><strong>{{ finalizados() }}/{{ filas().length }}</strong></article>
-              <article><small>Pendientes</small><strong>{{ filas().length - finalizados() }}</strong></article>
-            </div>
-            <div class="ficha-niveles">
-              <span><small>Superior</small>{{ conteo('Superior') }}</span>
-              <span><small>Alto</small>{{ conteo('Alto') }}</span>
-              <span><small>Básico</small>{{ conteo('Básico') }}</span>
-              <span><small>Bajo</small>{{ conteo('Bajo') }}</span>
-            </div>
-            <div class="row ficha-exporta">
-              <button class="btn-oscuro" type="button" (click)="descargar('csv')">CSV</button>
-              <button class="btn-oscuro" type="button" (click)="descargar('pdf')">PDF</button>
-              <button class="btn-oscuro" type="button" (click)="descargar('xlsx')">Excel</button>
-            </div>
-          </aside>
         </div>
-      </section>
+        @if (aviso()) { <p class="error">{{ aviso() }}</p> }
+
+        <section class="rp-resumen" aria-label="Resumen del grupo">
+          <article class="rp-cifra">
+            <h2>Promedio del grupo</h2>
+            <p><strong>{{ promedio() }}</strong><span>/ 5,0</span></p>
+          </article>
+          <article class="rp-cifra">
+            <h2>Completaron</h2>
+            <p><strong>{{ finalizados() }}</strong><span>de {{ filas().length }}</span></p>
+          </article>
+          <article class="rp-cifra">
+            <h2>Pendientes</h2>
+            <p><strong>{{ filas().length - finalizados() }}</strong></p>
+          </article>
+          <article class="rp-cifra rp-cifra-niveles">
+            <h2>Niveles</h2>
+            <div class="rp-barra-niveles" role="img"
+              [attr.aria-label]="'Superior ' + conteo('Superior') + ', Alto ' + conteo('Alto') + ', Básico ' + conteo('Básico') + ', Bajo ' + conteo('Bajo')">
+              @for (n of niveles; track n) {
+                @if (conteo(n)) { <span [attr.data-nivel]="n" [style.flex-grow]="conteo(n)"></span> }
+              }
+            </div>
+            <ul class="rp-leyenda">
+              @for (n of niveles; track n) {
+                <li><i [attr.data-nivel]="n" aria-hidden="true"></i>{{ n }} <b>{{ conteo(n) }}</b></li>
+              }
+            </ul>
+          </article>
+        </section>
+
+        <section class="rp-panel" aria-labelledby="rp-titulo-estudiantes">
+          <div class="rp-panel-cabeza">
+            <h2 id="rp-titulo-estudiantes">Estudiantes <span>{{ filas().length }}</span></h2>
+            <label class="rp-buscar">
+              <app-icono nombre="buscar" [tamano]="16" />
+              <span class="solo-lector">Buscar estudiante</span>
+              <input type="search" [(ngModel)]="busqueda" (ngModelChange)="pagina.set(1)" placeholder="Buscar estudiante" />
+            </label>
+          </div>
+          @if (!filas().length) {
+            <p class="rp-vacio">Aún no hay resultados para este caso</p>
+          } @else {
+            <table class="rp-tabla">
+              <thead>
+                <tr><th scope="col">Estudiante</th><th scope="col" class="rp-c-estado">Estado</th><th scope="col" class="rp-c-puntaje">Puntaje</th>
+                  <th scope="col" class="rp-c-nivel">Nivel</th><th scope="col" class="rp-c-consulta">Consulta</th></tr>
+              </thead>
+              <tbody>
+                @for (fila of filasPagina(); track fila.email) {
+                  @let nivelFila = nivel(fila.nota);
+                  <tr>
+                    <td class="rp-td-persona">
+                      <span class="rp-iniciales" aria-hidden="true">{{ iniciales(fila.estudiante) }}</span>
+                      <span class="rp-persona"><strong [title]="fila.estudiante">{{ fila.estudiante }}</strong><small [title]="fila.email">{{ fila.email }}</small></span>
+                    </td>
+                    <td class="rp-td-estado"><span class="rp-estado" [attr.data-estado]="fila.estado"><i aria-hidden="true"></i>{{ etiquetaFila(fila.estado) }}</span></td>
+                    <td class="rp-td-puntaje">
+                      @if (fila.nota != null) {
+                        <span class="rp-puntaje"><b>{{ fila.nota.toFixed(1) }}</b><span class="solo-lector"> de 5,0</span>
+                          <span class="rp-puntaje-barra" aria-hidden="true"><i [attr.data-nivel]="nivelFila" [style.width.%]="fila.nota / 5 * 100"></i></span></span>
+                      } @else { <span class="rp-tenue" aria-label="Sin puntaje">—</span> }
+                    </td>
+                    <td class="rp-td-nivel">
+                      @if (fila.nota != null) { <span class="rp-nivel"><i [attr.data-nivel]="nivelFila" aria-hidden="true"></i>{{ nivelFila }}</span> }
+                      @else { <span class="rp-tenue">Sin nivel aún</span> }
+                    </td>
+                    <td class="rp-td-consulta">
+                      <div class="rp-consulta">
+                        @if (fila.repeticionAutorizada) { <span class="rp-tenue">Repetición autorizada</span> }
+                        @if (intentosDe(fila); as lista) {
+                          @if (lista.length) {
+                            @if (lista.length > 1) {
+                              <select class="rp-intento" (change)="abrirIntento($event)" [attr.aria-label]="'Otros intentos de ' + fila.estudiante">
+                                <option value="" selected disabled>{{ lista.length }} intentos</option>
+                                @for (intento of lista; track intento.id) {
+                                  <option [value]="intento.id">Intento {{ intento.numeroIntento }} · {{ etiquetaFila(intento.estado) }}</option>
+                                }
+                              </select>
+                            }
+                            <a class="rp-enlace" [routerLink]="['/docente/seguimiento', lista[lista.length - 1].id]">Último intento <span aria-hidden="true">›</span></a>
+                          } @else if (fila.participacionId) {
+                            <a class="rp-enlace" [routerLink]="['/docente/seguimiento', fila.participacionId]">Ver respuestas <span aria-hidden="true">›</span></a>
+                          } @else {
+                            <span class="rp-tenue">Sin intentos</span>
+                          }
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                } @empty { <tr class="rp-sin-coincidencias"><td colspan="5">Ningún estudiante coincide con la búsqueda.</td></tr> }
+              </tbody>
+            </table>
+            <div class="rp-pie">
+              <app-paginacion-tabla [total]="visibles().length" [pagina]="paginaActual()" (cambiar)="pagina.set($event)" />
+            </div>
+          }
+        </section>
+      </div>
     </app-marco-docente>
-  `
+  `,
+  styles: [`
+    .rp-pagina { position: relative; z-index: 1; display: grid; gap: 16px; min-width: 0; }
+
+    /* Barra de filtros en una línea. */
+    .rp-barra { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .rp-caso { position: relative; flex: 0 1 460px; min-width: 0; height: 42px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+      padding: 0 12px 0 14px; background: #fff; border: 1px solid #e1e9f6; border-radius: 12px; }
+    .rp-caso:focus-within { border-color: #1f5cf0; box-shadow: 0 0 0 3px rgba(31, 92, 240, .15); }
+    .rp-caso-etiqueta { flex: none; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8a96b2; }
+    .rp-caso select.rp-caso-select { flex: 1; min-width: 0; width: auto; height: 100%; padding: 0 24px 0 0; margin: 0; border: 0; border-radius: 0;
+      background: transparent; box-shadow: none; outline: none; appearance: none; -webkit-appearance: none; cursor: pointer;
+      font: inherit; font-size: 14px; font-weight: 600; color: var(--dl-tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rp-caso-flecha { position: absolute; right: 12px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); pointer-events: none;
+      fill: none; stroke: #4d5b7c; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .rp-vista { flex: none; display: flex; gap: 2px; padding: 3px; background: #fff; border: 1px solid #e1e9f6; border-radius: 12px; }
+    .rp-vista button { height: 34px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent; color: #4d5b7c; box-shadow: none;
+      font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .rp-vista button:hover { color: var(--dl-tinta); transform: none; }
+    .rp-vista button.activa { background: #eef4ff; color: #1747c2; }
+    .rp-exportar { position: relative; flex: none; margin-left: auto; }
+    .rp-exportar-boton { height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: #fff; border: 1px solid #e1e9f6;
+      border-radius: 12px; color: #1f5cf0; box-shadow: none; font: inherit; font-size: 13.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+    .rp-exportar-boton:hover:not(:disabled) { background: #f5f8fe; transform: none; }
+    .rp-exportar-boton:disabled { opacity: .5; cursor: default; }
+    .rp-exportar-boton svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .rp-exportar-boton .rp-exportar-flecha { width: 14px; height: 14px; }
+    .rp-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 150px; padding: 6px; display: grid; background: #fff;
+      border: 1px solid #e3eaf6; border-radius: 12px; box-shadow: 0 12px 28px rgba(15, 27, 61, .12); }
+    .rp-menu button { padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--dl-tinta); box-shadow: none; text-align: left;
+      font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .rp-menu button:hover, .rp-menu button:focus-visible { background: #eef4ff; color: #1747c2; transform: none; outline: none; }
+    .rp-vista button:focus-visible, .rp-exportar-boton:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; }
+
+    /* Resumen del grupo: 4 tarjetas pequeñas. */
+    .rp-resumen { display: grid; grid-template-columns: .8fr .8fr .8fr 1.6fr; gap: 14px; }
+    .rp-cifra { min-width: 0; padding: 14px 18px; background: #fff; border: 1px solid #e6edf8; border-radius: 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+    .rp-cifra h2 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; color: #7a86a3; }
+    .rp-cifra p { margin: 0; display: flex; align-items: baseline; gap: 6px; }
+    .rp-cifra strong { font-size: 24px; font-weight: 800; line-height: 1.15; color: var(--dl-tinta); }
+    .rp-cifra p span { font-size: 12.5px; color: #8a96b2; }
+    .rp-barra-niveles { display: flex; gap: 2px; height: 10px; margin: 8px 0 8px; border-radius: 999px; overflow: hidden; background: #eef2f9; }
+    .rp-barra-niveles span { flex: 1 1 0; min-width: 6px; }
+    .rp-leyenda { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: #4d5b7c; }
+    .rp-leyenda li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .rp-leyenda b { color: var(--dl-tinta); font-weight: 800; }
+    [data-nivel="Superior"] { --nivel: #22a55a; } [data-nivel="Alto"] { --nivel: #2a7bff; }
+    [data-nivel="Básico"] { --nivel: #f0a020; } [data-nivel="Bajo"] { --nivel: #e5484d; }
+    .rp-barra-niveles span, .rp-puntaje-barra i { background: var(--nivel, #c9d3e6); }
+    .rp-leyenda i, .rp-nivel i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--nivel, #c9d3e6); }
+
+    /* Tabla de estudiantes. */
+    .rp-panel { min-width: 0; background: #fff; border: 1px solid #e6edf8; border-radius: 18px; box-shadow: 0 1px 2px rgba(16, 24, 40, .03); }
+    .rp-panel-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+    .rp-panel-cabeza h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--dl-tinta); }
+    .rp-panel-cabeza h2 span { font-weight: 500; color: #9aa6c0; }
+    .rp-buscar { display: flex; align-items: center; gap: 8px; width: 240px; max-width: 100%; height: 38px; padding: 0 14px; box-sizing: border-box;
+      border-radius: 999px; background: #f5f8fe; color: #7a86a3; }
+    .rp-buscar:focus-within { box-shadow: 0 0 0 2px rgba(31, 92, 240, .35); }
+    .rp-buscar svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .rp-panel .rp-buscar input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent;
+      box-shadow: none; outline: none; font: inherit; font-size: 13px; color: var(--dl-tinta); }
+    .rp-panel .rp-buscar input[type="search"]::placeholder { color: #7a86a3; }
+    .rp-tabla { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+    .rp-tabla th { padding: 10px 18px; text-align: left; font-size: 12px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: #8a96b2;
+      background: #f8fbff; border-top: 1px solid #eef2f9; border-bottom: 1px solid #eef2f9; white-space: nowrap; }
+    .rp-c-estado { width: 15%; } .rp-c-puntaje { width: 22%; } .rp-c-nivel { width: 14%; } .rp-c-consulta { width: 260px; }
+    .rp-tabla th.rp-c-consulta { text-align: right; }
+    .rp-tabla td { height: 62px; padding: 0 18px; box-sizing: border-box; vertical-align: middle; border-bottom: 1px solid #f0f4fa; }
+    .rp-tabla tbody tr:last-child td { border-bottom: 0; }
+    .rp-td-persona > * { vertical-align: middle; }
+    .rp-iniciales { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #eaf1ff; color: #1747c2;
+      font-size: 12.5px; font-weight: 800; flex: none; margin-right: 12px; }
+    .rp-persona { display: inline-grid; gap: 1px; max-width: calc(100% - 52px); }
+    .rp-persona strong { font-size: 14px; font-weight: 600; color: var(--dl-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-persona small { font-size: 12px; color: #8a96b2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rp-estado { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #5b6b8c; white-space: nowrap; }
+    .rp-estado i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #9fb2d6; }
+    .rp-estado[data-estado="FINALIZADA"] { color: #17683d; } .rp-estado[data-estado="FINALIZADA"] i { background: #22a55a; }
+    .rp-estado[data-estado="EN_CURSO"] { color: #1747c2; } .rp-estado[data-estado="EN_CURSO"] i { background: #2a7bff; }
+    .rp-puntaje { display: flex; align-items: center; gap: 12px; }
+    .rp-puntaje b { min-width: 26px; font-size: 14px; font-weight: 700; color: var(--dl-tinta); }
+    .rp-puntaje-barra { flex: 0 1 120px; height: 6px; border-radius: 999px; background: #eef2f9; overflow: hidden; }
+    .rp-puntaje-barra i { display: block; height: 100%; border-radius: 999px; }
+    .rp-nivel { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--dl-tinta); white-space: nowrap; }
+    .rp-tenue { font-size: 13px; color: #a7b2c8; white-space: nowrap; }
+    .rp-consulta { display: flex; align-items: center; justify-content: flex-end; gap: 4px 10px; }
+    .rp-enlace { font-size: 14px; font-weight: 700; color: #1f5cf0; text-decoration: none; white-space: nowrap; }
+    .rp-enlace:hover { text-decoration: underline; }
+    .rp-enlace:focus-visible { outline: 3px solid #7aa7ff; outline-offset: 2px; border-radius: 4px; }
+    .rp-intento { max-width: 120px; height: 30px; font-size: 12.5px; }
+    .rp-sin-coincidencias td { height: 80px; text-align: center; color: #6b7690; }
+    .rp-vacio { margin: 0; padding: 48px 18px 56px; border-top: 1px solid #eef2f9; text-align: center; font-size: 14px; color: #6b7690; }
+    .rp-pie { padding: 12px 18px; border-top: 1px solid #f0f4fa; }
+
+    @media (max-width: 1100px) {
+      .rp-barra { flex-wrap: wrap; }
+      .rp-caso { flex: 1 1 320px; }
+    }
+    @media (max-width: 767.98px) {
+      .rp-barra { flex-direction: column; align-items: stretch; gap: 10px; }
+      .rp-caso { flex: none; width: 100%; }
+      .rp-vista button { flex: 1; }
+      .rp-exportar { margin-left: 0; }
+      .rp-exportar-boton { width: 100%; justify-content: center; }
+      .rp-menu { left: 0; right: 0; }
+      .rp-resumen { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+      .rp-cifra-niveles { grid-column: 1 / -1; }
+      .rp-panel-cabeza { flex-direction: column; align-items: stretch; padding: 14px; }
+      .rp-buscar { width: 100%; }
+      /* Sin tabla: persona y consulta arriba; estado, puntaje y nivel debajo. */
+      .rp-tabla, .rp-tabla tbody { display: block; }
+      .rp-tabla thead { display: none; }
+      .rp-tabla tr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 14px; border-top: 1px solid #f0f4fa; }
+      .rp-tabla tr::after { content: ""; order: 3; flex-basis: 100%; height: 0; margin-top: -8px; }
+      .rp-tabla td { height: auto; padding: 0; border: 0; }
+      .rp-tabla td.rp-td-persona { order: 1; flex: 1 1 190px; min-width: 0; display: flex; align-items: center; gap: 12px; }
+      .rp-iniciales { margin-right: 0; }
+      .rp-persona { display: grid; min-width: 0; max-width: none; }
+      .rp-td-consulta { order: 2; flex: none; max-width: 100%; margin-left: auto; }
+      .rp-td-estado { order: 4; padding-left: 48px !important; }
+      .rp-td-puntaje { order: 5; }
+      .rp-puntaje-barra { flex-basis: 60px; width: 60px; }
+      .rp-td-nivel { order: 6; }
+      .rp-tabla tr.rp-sin-coincidencias { display: block; text-align: center; }
+      .rp-pie { padding: 12px 14px; }
+    }
+  `]
 })
 export class SeguimientoComponent {
   enlaces = enlaces;
@@ -2167,10 +3289,17 @@ export class SeguimientoComponent {
   vista: 'todas' | 'realizadas' = 'todas';
   busqueda = '';
   aviso = signal('');
+  pagina = signal(1);
+  paginaActual() { return paginaValida(this.pagina(), this.visibles().length); }
+  filasPagina() { return paginaDe(this.visibles(), this.paginaActual()); }
   constructor() {
+    const pedida = Number(inject(ActivatedRoute).snapshot.queryParamMap.get('sesion'));
     this.http.get<Sesion[]>('/api/docente/sesiones').subscribe((dato) => {
       this.sesiones.set(dato);
-      if (dato[0] && this.vista === 'todas') this.ver(dato[0].id);
+      if (this.vista !== 'todas') return;
+      const elegida = dato.find((item) => item.id === pedida);
+      if (elegida) this.ver(elegida.id);
+      else if (dato[0]) this.ver(dato[0].id);
     });
     this.http.get<SesionRealizada[]>('/api/docente/seguimiento/sesiones').subscribe((dato) => this.realizadas.set(dato));
   }
@@ -2185,6 +3314,7 @@ export class SeguimientoComponent {
   }
   ver(id: number) {
     this.sesionId = Number(id);
+    this.pagina.set(1);
     this.aviso.set('');
     this.http.get<Fila[]>(`/api/docente/sesiones/${this.sesionId}/seguimiento`).subscribe((dato) => this.filas.set(dato));
     this.http.get<IntentoConsultado[]>(`/api/docente/seguimiento/sesiones/${this.sesionId}/participaciones`).subscribe({
@@ -2216,13 +3346,7 @@ export class SeguimientoComponent {
     if (estado === 'SIN_INICIAR') return 'Sin iniciar';
     return estado;
   }
-  nivel(nota: number | null) {
-    if (nota == null) return '—';
-    if (nota >= 4.6) return 'Superior';
-    if (nota >= 4) return 'Alto';
-    if (nota >= 3) return 'Básico';
-    return 'Bajo';
-  }
+  nivel(nota: number | null) { return nivelDeNota(nota); }
   finalizados() { return this.filas().filter((f) => f.estado === 'FINALIZADA' || f.estado === 'AUSENTE').length; }
   promedio() {
     const notas = this.filas().map((f) => f.nota).filter((n): n is number => n != null);
@@ -2230,6 +3354,28 @@ export class SeguimientoComponent {
     return (notas.reduce((a, b) => a + b, 0) / notas.length).toFixed(1);
   }
   conteo(nivel: string) { return this.filas().filter((f) => this.nivel(f.nota) === nivel).length; }
+  readonly niveles = ['Superior', 'Alto', 'Básico', 'Bajo'];
+  iniciales(nombre: string) {
+    const partes = nombre.trim().split(/\s+/).filter(Boolean);
+    if (!partes.length) return '?';
+    return ((partes[0][0] ?? '') + (partes.length > 1 ? partes[partes.length - 1][0] : '')).toUpperCase();
+  }
+  /** Menú "Exportar": CSV, PDF y Excel. */
+  exportarAbierto = signal(false);
+  alternarExportar() {
+    const abrir = !this.exportarAbierto();
+    this.exportarAbierto.set(abrir);
+    if (abrir) setTimeout(() => document.querySelector<HTMLElement>('.rp-menu [role="menuitem"]')?.focus());
+  }
+  cerrarExportar() {
+    if (!this.exportarAbierto()) return;
+    this.exportarAbierto.set(false);
+    document.getElementById('rp-exportar')?.focus();
+  }
+  exportar(formato: 'csv' | 'pdf' | 'xlsx') {
+    this.exportarAbierto.set(false);
+    this.descargar(formato);
+  }
   descargar(formato: 'csv' | 'pdf' | 'xlsx') {
     this.bajar(`/api/docente/sesiones/${this.sesionId}/reporte`, `reporte-${this.sesionId}.${formato}`, { formato });
   }
@@ -2249,65 +3395,123 @@ export class SeguimientoComponent {
   selector: 'app-detalle-participacion',
   imports: [MatButtonModule, MatCardModule, MarcoDocenteComponent, FormsModule, RouterLink],
   template: `
-    <app-marco-docente [enlaces]="enlaces">
+    <app-marco-docente [enlaces]="enlaces" descripcion="Respuestas del intento y valoración del docente.">
+      <a class="adm-volver" routerLink="/docente/seguimiento"><span aria-hidden="true">‹</span> Volver a reportes</a>
       @if (dato(); as actual) {
         <section class="informe-caso">
-          <article class="tarjeta stack informe-ficha">
-            <div class="informe-ficha-cabeza">
-              <div>
-                <span class="aviso-canal" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
-                @if (consulta(); as extra) { <small class="informe-intento">Intento {{ extra.numeroIntento }}</small> }
-                <h1>{{ actual.caso }}</h1>
-                <p class="sub">{{ actual.estudiante }}</p>
+          <aside class="tarjeta informe-lado">
+            <div class="informe-ident">
+              <span class="informe-avatar" aria-hidden="true">{{ iniciales(actual.estudiante) }}</span>
+              <div class="informe-ident-texto">
+                <h2 class="informe-titulo">{{ actual.estudiante }}</h2>
+                <p class="informe-caso-nombre">{{ actual.caso }}</p>
               </div>
-              <a class="btn-suave" routerLink="/docente/seguimiento">Volver a reportes</a>
             </div>
-            <div class="resumen-cifras informe-cifras">
-              <article><small>Calificación</small><strong>{{ actual.nota ?? '—' }} <em>/ 5,0</em></strong></article>
-              <article><small>Nivel</small><strong>{{ nivel(actual.nota) }}</strong></article>
-              @if (actual.aciertos !== null) {
-                <article><small>Aciertos</small><strong>{{ actual.aciertos }} <em>/ {{ actual.total }}</em></strong></article>
-                <article><small>Fallos</small><strong>{{ actual.errores }}</strong></article>
+            <div class="informe-etiquetas">
+              <span class="informe-chip" [attr.data-estado]="actual.estado">{{ etiquetaEstado(actual.estado) }}</span>
+              @if (consulta(); as extra) { <span class="informe-chip">Intento {{ extra.numeroIntento }}</span> }
+            </div>
+
+            <div class="informe-nota" [attr.data-nivel]="nivel(actual.nota)">
+              <div class="informe-nota-fila">
+                <strong>{{ decimal(actual.nota) }}<em>/ 5,0</em></strong>
+                <span class="informe-nivel">Nivel {{ nivel(actual.nota).toLowerCase() }}</span>
+              </div>
+              <span class="informe-barra" role="presentation"><i [style.width.%]="(actual.nota ?? 0) / 5 * 100"></i></span>
+              <small>Calificación con la rúbrica</small>
+            </div>
+
+            @if (actual.aciertos !== null) {
+              <div class="informe-cifras">
+                <div class="bien"><strong>{{ actual.aciertos }}</strong><small>Adecuadas</small></div>
+                <div class="mal"><strong>{{ actual.errores }}</strong><small>No adecuadas</small></div>
+                <div><strong>{{ actual.total }}</strong><small>Preguntas</small></div>
+              </div>
+            }
+
+            <nav class="informe-indice" aria-label="Preguntas del intento">
+              <h3>Preguntas</h3>
+              @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
+                <button type="button" class="informe-indice-item" [class.activa]="enfocada() === pregunta.id"
+                        [attr.data-resultado]="resultado(pregunta)" (click)="irA(pregunta.id)">
+                  <i aria-hidden="true">{{ icono(pregunta) }}</i>
+                  <span>{{ i + 1 }}. {{ textoPlano(pregunta.enunciado) }}</span>
+                  <small>{{ pregunta.puntaje != null ? decimal(pregunta.puntaje) : '' }}</small>
+                </button>
               }
+            </nav>
+          </aside>
+
+          <div class="informe-principal">
+            <div class="informe-seccion">
+              <h2>Respuestas del intento</h2>
+              <span>{{ actual.preguntas.length }} {{ actual.preguntas.length === 1 ? 'pregunta' : 'preguntas' }}@if (actual.aciertos !== null) { · {{ actual.aciertos }} {{ actual.aciertos === 1 ? 'adecuada' : 'adecuadas' }} }</span>
             </div>
-          </article>
-          <h2>Respuestas del intento</h2>
-          @for (pregunta of actual.preguntas; track pregunta.id) {
-            <article class="tarjeta stack informe-pregunta">
-              <div class="convoca-meta">
-                <span class="aviso-canal">{{ pregunta.bloque }}</span>
-                <small>{{ pregunta.criterio }}@if (pregunta.puntaje != null) { · {{ pregunta.puntaje }} pts }</small>
+
+            @for (pregunta of actual.preguntas; track pregunta.id; let i = $index) {
+              <article class="tarjeta informe-pregunta" [id]="'pregunta-' + pregunta.id"
+                       [attr.data-resultado]="resultado(pregunta)" [class.abierta]="abierta(pregunta.id)">
+                <button type="button" class="informe-pregunta-cabeza" (click)="alternar(pregunta.id)"
+                        [attr.aria-expanded]="abierta(pregunta.id)">
+                  <span class="informe-num">{{ i + 1 }}</span>
+                  <span class="informe-pregunta-texto">
+                    @if (abierta(pregunta.id)) {
+                      <span class="informe-ruta">
+                        <span>{{ pregunta.bloque }}</span><span>{{ pregunta.criterio }}</span>
+                        @if (pregunta.puntaje != null) { <span>{{ decimal(pregunta.puntaje) }} pts</span> }
+                      </span>
+                    }
+                    <span class="informe-enunciado">{{ textoPlano(pregunta.enunciado) }}</span>
+                  </span>
+                  <span class="informe-resultado">{{ icono(pregunta) }} {{ etiquetaResultado(pregunta) }}</span>
+                  <span class="informe-flecha" aria-hidden="true"></span>
+                </button>
+
+                @if (abierta(pregunta.id)) {
+                  <div class="informe-opciones" [class.una]="resultado(pregunta) === 'bien'">
+                    @if (pregunta.seleccionId == null) {
+                      <div class="informe-opcion vacia">
+                        <span class="informe-opcion-tipo">– Sin respuesta</span>
+                        <p class="informe-opcion-texto">El estudiante no respondió esta pregunta.</p>
+                      </div>
+                    }
+                    @for (opcion of opcionesVisibles(pregunta); track opcion.id) {
+                      <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="!opcion.correcta">
+                        <span class="informe-opcion-tipo">{{ etiquetaOpcion(pregunta, opcion) }}</span>
+                        <p class="informe-opcion-texto">{{ opcion.texto }}</p>
+                        @if (opcion.explicacion || opcion.fundamento) {
+                          <dl class="informe-opcion-notas">
+                            @if (opcion.explicacion) { <div><dt>Efecto</dt><dd>{{ opcion.explicacion }}</dd></div> }
+                            @if (opcion.fundamento) { <div><dt>Fundamento</dt><dd>{{ opcion.fundamento }}</dd></div> }
+                          </dl>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </article>
+            }
+
+            <article class="tarjeta informe-valoracion">
+              <div class="informe-valoracion-cabeza">
+                <h2>Valoración del docente</h2>
+                @if (actual.repeticionAutorizada) {
+                  <span class="informe-aviso">{{ actual.estado === 'AUSENTE' ? 'Intento habilitado.' : 'Ya hay un intento adicional autorizado.' }}</span>
+                }
               </div>
-              <h3>{{ pregunta.enunciado }}</h3>
-              <div class="informe-opciones">
-                @for (opcion of pregunta.opciones; track opcion.id) {
-                  @if (pregunta.seleccionId === opcion.id || opcion.correcta) {
-                    <div class="informe-opcion" [class.bien]="opcion.correcta" [class.mal]="pregunta.seleccionId === opcion.id && opcion.correcta === false">
-                      <strong>{{ etiquetaOpcion(pregunta, opcion) }}</strong>
-                      <p>{{ opcion.texto }}</p>
-                      @if (opcion.explicacion) { <p class="sub">{{ opcion.explicacion }}</p> }
-                      @if (opcion.fundamento) { <p class="sub">{{ opcion.fundamento }}</p> }
-                    </div>
-                  }
+              <label class="field"><span>Comentario para el estudiante</span>
+                <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
+              </label>
+              @if (error()) { <p class="error">{{ error() }}</p> }
+              @if (ok()) { <p class="ok">{{ ok() }}</p> }
+              <div class="caso-acciones informe-valoracion-acciones">
+                <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
+                @if (!actual.repeticionAutorizada) {
+                  <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA' && actual.estado !== 'AUSENTE'" (click)="repetir(actual.id)">{{ actual.estado === 'AUSENTE' ? 'Habilitar intento' : 'Autorizar repetición' }}</button>
                 }
               </div>
             </article>
-          }
-          <article class="tarjeta stack informe-valoracion">
-            <h2>Valoración del docente</h2>
-            <label class="field"><span>Comentario para el estudiante</span>
-              <textarea [(ngModel)]="texto" [disabled]="actual.estado !== 'FINALIZADA'" rows="4"></textarea>
-            </label>
-            @if (error()) { <p class="error">{{ error() }}</p> }
-            @if (ok()) { <p class="ok">{{ ok() }}</p> }
-            @if (actual.repeticionAutorizada) { <p class="ok">Ya hay un intento adicional autorizado.</p> }
-            <div class="caso-acciones">
-              <button class="btn-oscuro" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="valorar(actual.id)">Guardar valoración</button>
-              @if (!actual.repeticionAutorizada) {
-                <button class="btn-suave" type="button" [disabled]="actual.estado !== 'FINALIZADA'" (click)="repetir(actual.id)">Autorizar repetición</button>
-              }
-            </div>
-          </article>
+          </div>
         </section>
       }
     </app-marco-docente>
@@ -2329,17 +3533,57 @@ export class DetalleParticipacionComponent {
     if (estado === 'EN_CURSO') return 'En curso';
     return estado;
   }
-  nivel(nota: number | null) {
-    if (nota == null) return '—';
-    if (nota >= 4.6) return 'Superior';
-    if (nota >= 4) return 'Alto';
-    if (nota >= 3) return 'Básico';
-    return 'Bajo';
-  }
+  nivel(nota: number | null) { return nivelDeNota(nota); }
   etiquetaOpcion(pregunta: PreguntaJuego, opcion: OpcionJuego) {
-    if (opcion.correcta) return 'Respuesta adecuada';
-    if (pregunta.seleccionId === opcion.id) return 'Elección del estudiante';
+    const elegida = pregunta.seleccionId === opcion.id;
+    if (elegida && opcion.correcta) return '✓ Eligió la respuesta adecuada';
+    if (elegida) return '✗ Eligió';
+    if (opcion.correcta) return '✓ Lo adecuado era';
     return 'Opción';
+  }
+  /** Preguntas desplegadas: al cargar se abren las dos primeras. */
+  private abiertas = signal<ReadonlySet<number>>(new Set());
+  enfocada = signal<number | null>(null);
+  abierta(id: number) { return this.abiertas().has(id); }
+  alternar(id: number) {
+    const siguiente = new Set(this.abiertas());
+    if (siguiente.has(id)) siguiente.delete(id); else siguiente.add(id);
+    this.abiertas.set(siguiente);
+  }
+  /** Desde la lista lateral: abre la pregunta y la lleva a la vista. */
+  irA(id: number) {
+    if (!this.abierta(id)) this.alternar(id);
+    this.enfocada.set(id);
+    setTimeout(() => document.getElementById(`pregunta-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+  icono(pregunta: PreguntaJuego) {
+    const r = this.resultado(pregunta);
+    return r === 'bien' ? '✓' : r === 'mal' ? '✗' : '–';
+  }
+  decimal(valor: number | null) {
+    return valor == null ? '—' : valor.toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  }
+  textoPlano(html: string) {
+    const div = document.createElement('div');
+    div.innerHTML = html ?? '';
+    return (div.textContent ?? '').replace(/\s+/g, ' ').trim();
+  }
+  /** Primero lo que eligió el estudiante y después la respuesta adecuada, si es otra. */
+  opcionesVisibles(pregunta: PreguntaJuego) {
+    const elegida = pregunta.opciones.filter((o) => o.id === pregunta.seleccionId);
+    const adecuadas = pregunta.opciones.filter((o) => o.correcta && o.id !== pregunta.seleccionId);
+    return [...elegida, ...adecuadas];
+  }
+  resultado(pregunta: PreguntaJuego): 'bien' | 'mal' | 'vacia' {
+    if (pregunta.seleccionId == null) return 'vacia';
+    return pregunta.opciones.find((o) => o.id === pregunta.seleccionId)?.correcta ? 'bien' : 'mal';
+  }
+  etiquetaResultado(pregunta: PreguntaJuego) {
+    const r = this.resultado(pregunta);
+    return r === 'bien' ? 'Adecuada' : r === 'mal' ? 'No adecuada' : 'Sin responder';
+  }
+  iniciales(nombre: string) {
+    return (nombre ?? '').trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join('') || '?';
   }
   valorar(id: number) {
     this.http.post(`/api/docente/participaciones/${id}/retroalimentacion`, { texto: this.texto }).subscribe({
@@ -2349,14 +3593,21 @@ export class DetalleParticipacionComponent {
   }
   repetir(id: number) {
     this.http.post(`/api/docente/participaciones/${id}/repeticion`, {}).subscribe({
-      next: () => { this.ok.set('Repetición autorizada para un intento adicional.'); this.cargar(); },
+      next: () => {
+        this.ok.set(this.dato()?.estado === 'AUSENTE' ? 'Intento habilitado.' : 'Repetición autorizada para un intento adicional.');
+        this.cargar();
+      },
       error: (falla) => this.error.set(mensajeError(falla))
     });
   }
   private cargar() {
     const id = this.route.snapshot.paramMap.get('id');
     this.http.get<Participacion>(`/api/participaciones/${id}`).subscribe({
-      next: (dato) => { this.dato.set(dato); this.texto = dato.retroalimentacion ?? ''; },
+      next: (dato) => {
+        this.dato.set(dato);
+        this.texto = dato.retroalimentacion ?? '';
+        if (!this.abiertas().size) this.abiertas.set(new Set(dato.preguntas.slice(0, 2).map((p) => p.id)));
+      },
       error: (falla) => this.error.set(mensajeError(falla))
     });
     this.http.get<ParticipacionConsultada>(`/api/docente/seguimiento/participaciones/${id}`).subscribe({

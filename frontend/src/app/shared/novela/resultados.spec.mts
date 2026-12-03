@@ -46,7 +46,9 @@ test('4. desempeño por criterio y nivel de la nota', () => {
   const r = calcularResultados(caso, { '0:0': 0, '1:0': 0 });
   assert.deepEqual(resumenPorCriterio(r.preguntas), [
     { criterio: 'Decisión', puntos: 2, peso: 3.5 }, { criterio: 'Norma', puntos: 0, peso: 1.5 }]);
-  assert.deepEqual([nivelDeNota(4.3), nivelDeNota(3), nivelDeNota(2.9)], ['alto', 'medio', 'bajo']);
+  assert.deepEqual(
+    [nivelDeNota(4.6), nivelDeNota(4.3), nivelDeNota(4), nivelDeNota(3), nivelDeNota(2.9), nivelDeNota(null)],
+    ['Superior', 'Alto', 'Alto', 'Básico', 'Bajo', '—']);
 });
 
 test('5. estudiante: copia lo que devuelve el backend (nota, conteos, puntaje y correcta) sin recalcular', () => {

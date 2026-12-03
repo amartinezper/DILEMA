@@ -93,6 +93,6 @@ class ConstructorRubricaTest {
 
     private static Contratos.CasoIn entrada(String reparto, List<Contratos.PreguntaIn> preguntas) {
         Contratos.BloqueIn bloque = new Contratos.BloqueIn(null, "Sala", "El grupo llega.", preguntas);
-        return new Contratos.CasoIn("Encuadre", "Desarrollo", "Contexto", 30, false, "", List.of(bloque), null, null, reparto);
+        return new Contratos.CasoIn("Encuadre", "Desarrollo", "Contexto", 30, List.of(bloque), null, null, reparto);
     }
 }

@@ -58,7 +58,7 @@ abstract class ConstructorCaso {
         caso.nombre = nombre;
         caso.desarrolloSituacional = desarrollo;
         caso.contexto = contexto;
-        caso.tiempoEstimadoMin = tiempo == null ? 1 : tiempo;
+        caso.tiempoEstimadoMin = tiempo;
     }
 
     void escenarios(List<Contratos.BloqueIn> bloques) {
@@ -110,7 +110,6 @@ class ConstructorCasoNuevo extends ConstructorCaso {
         caso = new Caso();
         caso.docente = docente;
         caso.estado = Catalogo.EstadoCaso.BORRADOR;
-        caso.tiempoEstimadoMin = 1;
     }
 
     void sobre(Caso existente) {
